@@ -1,0 +1,89 @@
+{
+  "name": "angh",
+  "version": "1.0.1",
+  "private": true,
+  "description": "A local-first client and financial services workspace by Ishvanta Digi Services",
+  "homepage": "https://ishvanta-digi-services.invalid",
+  "author": {
+    "name": "Ishvanta Digi Services",
+    "email": "noreply@localhost"
+  },
+  "desktopName": "angh",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win nsis",
+    "build:win:portable": "electron-builder --win portable",
+    "build:linux": "electron-builder --linux AppImage tar.gz deb"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.goodwork.crm",
+    "productName": "AnGH",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "index.html",
+      "app.js",
+      "styles.css",
+      "main.cjs",
+      "preload.cjs",
+      "records-store.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "linux": {
+      "maintainer": "Ishvanta Digi Services <noreply@localhost>",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Office"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AnGH"
+    },
+    "portable": {
+      "artifactName": "AnGH-Portable-${version}.${ext}"
+    }
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0"
+  }
+}

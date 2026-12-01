@@ -1,381 +1,104 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0f172a" />
-    <meta
-      name="description"
-      content="Client Contact CRM - manage client names, addresses, calls, and business relationships."
-    />
-    <title>Client Contact CRM</title>
-    <link rel="manifest" href="manifest.webmanifest" />
-    <link rel="stylesheet" href="styles.css" />
-    <link rel="stylesheet" href="client-profile.css" />
-    <link rel="stylesheet" href="daily-tasks.css" />
+    <meta name="theme-color" content="#d9f0ff" />
+    <title>AnGH</title>
+    <link rel="stylesheet" href="./styles.css?v=31" />
   </head>
   <body>
     <div class="app-shell">
-      <header class="topbar">
-        <div class="brand-wrap">
-          <div class="brand-mark">C</div>
-          <div>
-            <p class="eyebrow">Relationship CRM</p>
-            <h1>Client Contact CRM</h1>
-          </div>
-        </div>
-
-        <div class="topbar-actions">
-          <div class="action-menu-wrap">
-            <button id="actionBtn" class="secondary-btn" type="button">More</button>
-            <div id="actionMenu" class="action-menu hidden">
-              <button type="button" class="menu-item" id="themeToggleBtn">Dark mode</button>
-              <button type="button" class="menu-item" id="backupBtn">Backup CRM</button>
-              <div class="menu-item storage-info" id="storageInfo">Saved on this device with automatic encrypted backup</div>
-              <label class="menu-item file-item">
-                Restore backup
-                <input id="restoreInput" type="file" accept="application/json" />
-              </label>
+      <aside class="sidebar">
+        <a class="sidebar-brand" href="#overview" aria-label="AnGH CRM home">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span>AnGH CRM</span>
+        </a>
+        <label class="search-box"><span aria-hidden="true">⌕</span><input id="global-search" type="search" placeholder="Search clients..." aria-label="Search clients by name, code, company, email, or phone" /><kbd>⌘ K</kbd></label>
+        <div class="workspace-label">WORKSPACE</div>
+        <nav class="main-nav" aria-label="Main navigation">
+          <button class="nav-item active" data-view="overview"><span class="nav-icon">◫</span>Overview</button>
+          <button class="nav-item" data-view="contacts"><span class="nav-icon">♧</span>Clients<span id="contact-count" class="nav-count"></span></button>
+          <button class="nav-item" data-view="deals"><span class="nav-icon">◇</span>Pipeline</button>
+          <button class="nav-item" data-view="outreach"><span class="nav-icon">☎</span>Cold calls<span id="call-count" class="nav-count"></span></button>
+          <button class="nav-item" data-view="activity"><span class="nav-icon">↗</span>Activity<span id="activity-count" class="nav-count"></span></button>
+        </nav>
+        <div class="sidebar-bottom">
+          <details class="sidebar-more">
+            <summary class="more-toggle"><span aria-hidden="true">•••</span> More</summary>
+            <div class="sidebar-more-menu">
+              <button class="more-menu-item" id="custom-export-button" type="button"><span aria-hidden="true">▤</span> Custom export (Excel + CSV)</button>
+              <button class="more-menu-item" id="export-button" type="button"><span aria-hidden="true">⇩</span> Export clients (CSV)</button>
+              <div class="more-save-note">Desktop: autosaved to Excel. Browser preview: saved locally.</div>
+              <button class="more-menu-item" id="scheme-toggle" type="button" aria-pressed="false"><span aria-hidden="true">◐</span><span id="scheme-toggle-label">Use dark scheme</span></button>
+              <div class="more-version">Current version <strong id="more-version">Checking...</strong></div>
             </div>
-          </div>
+          </details>
         </div>
-      </header>
+      </aside>
 
-      <div class="layout">
-        <aside class="sidebar">
-          <div class="panel search-panel">
-            <div class="panel-subhead">
-              <h2>Clients</h2>
-              <div class="clients-panel-actions">
-                <button class="small-btn" data-open-modal="clientModal">+ New Client</button>
-              </div>
-            </div>
-
-            <label class="search-box sidebar-search" aria-label="Search clients and calls">
-              <span>⌕</span>
-              <input id="globalSearch" type="search" placeholder="Search client name, address, phone, relation" />
-            </label>
-          </div>
-
-        </aside>
-
-        <main class="main-panel client-main-panel">
-          <section id="clientsView" class="view active">
-            <div class="client-workspace">
-              <div id="clientsList" class="client-list"></div>
-              <div id="clientDetailsContainer" class="client-profile-panel detail-container hidden"></div>
-              <div class="panel daily-task-panel">
-                <div class="panel-subhead">
-                  <div class="daily-task-heading">
-                    <h2>Daily calling tasks</h2>
-                    <span id="dailyTasksDate" class="section-pill"></span>
-                  </div>
-                  <button class="small-btn" data-open-modal="taskModal" data-add-task-selected="true">+ Add</button>
-                </div>
-                <div id="dailyTasksList" class="detail-list"></div>
-              </div>
-            </div>
-          </section>
-
-          <section id="callsView" class="view">
-            <div class="section-head">
-              <div>
-                <h2>Call log</h2>
-                <span class="section-pill">Outgoing and incoming</span>
-              </div>
-              <button class="primary-btn" data-open-modal="callModal" data-add-call-selected="true">+ Add call log</button>
-            </div>
-            <div id="callsList" class="table-list"></div>
-          </section>
-        </main>
-      </div>
+      <main class="main-area">
+        <div class="content" id="view-root"></div>
+        <footer class="app-footer">Client relationships for mutual funds, stock broking, and insurance · AnGH by Ishvanta Digi Services · <span id="app-version">Checking version...</span> · <span id="save-status" role="status" aria-live="polite">Autosave ready</span></footer>
+      </main>
     </div>
 
-    <footer class="app-footer">Made by Ishvanta Digi Services &amp; AnGH</footer>
-
-    <div id="clientModal" class="modal hidden" aria-hidden="true">
-      <div class="modal-card">
-        <div class="modal-head">
-          <h3>Add client</h3>
-          <button class="close-btn" data-close-modal="clientModal">×</button>
+    <dialog id="record-dialog" class="record-dialog">
+      <form id="record-form" method="dialog">
+        <div class="dialog-heading"><div><p class="eyebrow" id="dialog-eyebrow">NEW CLIENT</p><h2 id="dialog-title">Add a client</h2></div><button type="button" class="dialog-close" id="dialog-close" aria-label="Close">×</button></div>
+        <input type="hidden" id="record-id" />
+        <div class="form-grid">
+          <label class="form-field"><span>Client name</span><input id="field-name" name="name" required placeholder="e.g. Morgan Lee" /></label>
+          <label class="form-field"><span>Client code</span><input id="field-client-code" name="clientCode" readonly aria-readonly="true" placeholder="Assigned automatically" /></label>
+          <label class="form-field"><span>Company / family</span><input id="field-company" name="company" placeholder="Business or household" /></label>
+          <label class="form-field"><span>Email</span><input id="field-email" name="email" type="email" placeholder="name@company.com" /></label>
+          <label class="form-field"><span>Phone</span><input id="field-phone" name="phone" type="tel" placeholder="(555) 000-0000" /></label>
+          <label class="form-field"><span>Client profile</span><select id="field-client-type" name="clientType"><option>Prospect</option><option>Investor</option><option>Trader</option><option>Policyholder</option><option>Investor &amp; policyholder</option></select></label>
+          <label class="form-field"><span>Relationship stage</span><select id="field-stage" name="stage"><option>Enquiry</option><option>KYC pending</option><option>Onboarding</option><option>Active client</option><option>Review due</option><option>Policy renewal</option></select></label>
+          <label class="form-field"><span>Lead source</span><select id="field-source" name="source"><option value="">Select source</option><option>Referral</option><option>Campaign</option><option>Walk-in</option><option>Existing client</option><option>Professional network</option><option>Other</option></select></label>
+          <label class="form-field"><span>Call status</span><select id="field-call-status" name="callStatus"><option>Ready to call</option><option>Callback due</option><option>Connected</option><option>Not interested</option><option>Do not call</option></select></label>
+          <fieldset class="service-field form-wide"><legend>Services</legend><div class="service-options"><label><input type="checkbox" name="service-line" value="Mutual funds"><span>Mutual funds</span></label><label><input type="checkbox" name="service-line" value="Stock broking"><span>Stock broking</span></label><label><input type="checkbox" name="service-line" value="Insurance"><span>Insurance</span></label></div></fieldset>
+          <label class="form-field"><span>Tracked portfolio value (INR)</span><input id="field-portfolio-value" name="portfolioValue" type="number" min="0" step="1000" placeholder="Optional" /></label>
+          <label class="form-field"><span>Opportunity / annual premium (INR)</span><input id="field-value" name="value" type="number" min="0" step="100" placeholder="Optional" /></label>
+          <label class="form-field"><span>Employee name (advisor)</span><input id="field-owner" name="owner" required placeholder="Who owns this client?" /></label>
+          <label class="form-field"><span>Next client action</span><input id="field-next-step" name="nextStep" placeholder="Portfolio review, SIP check-in..." /></label>
+          <label class="form-field"><span>Next review / follow-up</span><input id="field-due-date" name="dueDate" type="date" /></label>
+          <label class="form-field"><span>Insurance renewal date</span><input id="field-renewal-date" name="renewalDate" type="date" /></label>
         </div>
-        <form id="clientForm" class="stack-form">
-          <div class="field-row">
-            <label>
-              Full name
-              <input name="name" type="text" required />
-            </label>
-            <label>
-              Company / business
-              <input name="company" type="text" />
-            </label>
-          </div>
-          <div class="field-row">
-            <label>
-              Phone
-              <input name="phone" type="tel" />
-            </label>
-            <label>
-              Email
-              <input name="email" type="email" />
-            </label>
-          </div>
-          <label>
-            Client code <span class="field-optional">(optional)</span>
-            <input name="clientCode" type="text" placeholder="Enter client code" />
-          </label>
-          <label>
-            Address
-            <input name="address" type="text" placeholder="Street, city, state, ZIP" />
-          </label>
-          <div class="field-row">
-            <label>
-              Relationship type
-              <select name="relationType">
-                <option value="Customer">Customer</option>
-                <option value="Partner">Partner</option>
-                <option value="Supplier">Supplier</option>
-                <option value="Referral">Referral</option>
-                <option value="Family">Family</option>
-              </select>
-            </label>
-            <label>
-              Status
-              <select name="status">
-                <option value="Active">Active</option>
-                <option value="Warm">Warm</option>
-                <option value="Cold">Cold</option>
-                <option value="Inactive">Inactive</option>
-              </select>
-            </label>
-          </div>
-          <label>
-            Notes
-            <textarea name="notes" rows="4" placeholder="Preferred contact time, relationship details, important reminders..."></textarea>
-          </label>
-          <div class="modal-actions">
-            <button type="button" class="secondary-btn" data-close-modal="clientModal">Cancel</button>
-            <button type="submit" class="primary-btn">Save client</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <div id="editClientModal" class="modal hidden" aria-hidden="true">
-      <div class="modal-card">
-        <div class="modal-head">
-          <h3>Edit client</h3>
-          <button class="close-btn" data-close-modal="editClientModal">×</button>
+        <div class="dialog-footer"><button type="button" class="button button-quiet" id="cancel-record">Cancel</button><button type="submit" class="button button-primary">Save client <span>↗</span></button></div>
+      </form>
+    </dialog>
+    <dialog id="custom-export-dialog" class="record-dialog custom-export-dialog">
+      <form id="custom-export-form" method="dialog">
+        <div class="dialog-heading"><div><p class="eyebrow">CUSTOM DATA EXPORT</p><h2>Export client data</h2></div><button type="button" class="dialog-close" id="custom-export-close" aria-label="Close">×</button></div>
+        <p class="export-description">Choose columns and optional filters. Excel and CSV files will be saved together in a folder you select.</p>
+        <div class="form-grid export-filters">
+          <label class="form-field"><span>Advisor</span><select id="export-owner"><option value="all">All advisors</option></select></label>
+          <label class="form-field"><span>Relationship stage</span><select id="export-stage"><option value="all">All stages</option><option>Enquiry</option><option>KYC pending</option><option>Onboarding</option><option>Active client</option><option>Review due</option><option>Policy renewal</option></select></label>
         </div>
-        <form id="editClientForm" class="stack-form">
-          <input type="hidden" id="editClientId" name="id" />
-          <div class="field-row">
-            <label>
-              Full name
-              <input name="name" type="text" required />
-            </label>
-            <label>
-              Company / business
-              <input name="company" type="text" />
-            </label>
-          </div>
-          <div class="field-row">
-            <label>
-              Phone
-              <input name="phone" type="tel" />
-            </label>
-            <label>
-              Email
-              <input name="email" type="email" />
-            </label>
-          </div>
-          <label>
-            Client code <span class="field-optional">(optional)</span>
-            <input name="clientCode" type="text" placeholder="Enter client code" />
-          </label>
-          <label>
-            Address
-            <input name="address" type="text" placeholder="Street, city, state, ZIP" />
-          </label>
-          <div class="field-row">
-            <label>
-              Relationship type
-              <select name="relationType">
-                <option value="Customer">Customer</option>
-                <option value="Partner">Partner</option>
-                <option value="Supplier">Supplier</option>
-                <option value="Referral">Referral</option>
-                <option value="Family">Family</option>
-              </select>
-            </label>
-            <label>
-              Status
-              <select name="status">
-                <option value="Active">Active</option>
-                <option value="Warm">Warm</option>
-                <option value="Cold">Cold</option>
-                <option value="Inactive">Inactive</option>
-              </select>
-            </label>
-          </div>
-          <label>
-            Notes
-            <textarea name="notes" rows="4" placeholder="Preferred contact time, relationship details, important reminders..."></textarea>
-          </label>
-          <div class="modal-actions">
-            <button type="button" class="danger-btn" data-delete-client="edit-client">Delete client</button>
-            <button type="button" class="secondary-btn" data-close-modal="editClientModal">Cancel</button>
-            <button type="submit" class="primary-btn">Save changes</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <div id="callModal" class="modal hidden" aria-hidden="true">
-      <div class="modal-card">
-        <div class="modal-head">
-          <h3>Add call log</h3>
-          <button class="close-btn" data-close-modal="callModal">×</button>
+        <fieldset class="export-column-field">
+          <legend>Columns to include</legend>
+          <div class="export-column-actions"><button type="button" class="text-button" id="export-select-all">Select all</button><button type="button" class="text-button" id="export-select-none">Clear all</button></div>
+          <div id="export-columns" class="export-columns"></div>
+        </fieldset>
+        <div class="dialog-footer"><button type="button" class="button button-quiet" id="custom-export-cancel">Cancel</button><button type="submit" class="button button-primary">Export Excel + CSV <span>↗</span></button></div>
+      </form>
+    </dialog>
+    <dialog id="activity-dialog" class="record-dialog activity-dialog">
+      <form id="activity-form" method="dialog">
+        <div class="dialog-heading"><div><p class="eyebrow">RELATIONSHIP HISTORY</p><h2>Log an activity</h2></div><button type="button" class="dialog-close" id="activity-close" aria-label="Close">×</button></div>
+        <div class="form-grid">
+          <label class="form-field form-wide"><span>Contact</span><select id="activity-contact" required></select></label>
+          <label class="form-field"><span>Activity type</span><select id="activity-type"><option>Call</option><option>Email</option><option>Meeting</option><option>Portfolio review</option><option>SIP review</option><option>Trade support</option><option>Insurance renewal</option><option>Claims support</option><option>Note</option><option>Follow-up</option></select></label>
+          <label class="form-field" id="call-outcome-field"><span>Call outcome</span><select id="activity-outcome"><option>Connected</option><option>No answer</option><option>Callback requested</option><option>Interested</option><option>Not interested</option><option>Do not call</option></select></label>
+          <label class="form-field"><span>Date</span><input id="activity-date" type="date" required /></label>
+          <label class="form-field" id="callback-date-field"><span>Callback date</span><input id="activity-callback-date" type="date" /></label>
+          <label class="form-field form-wide"><span>What happened?</span><textarea id="activity-summary" rows="4" maxlength="500" required placeholder="Add the useful details for next time"></textarea></label>
         </div>
-        <form id="callForm" class="stack-form">
-          <div class="field-row">
-            <label>
-              Client
-              <select name="clientId" id="callClientSelect"></select>
-            </label>
-            <label>
-              Call type
-              <select name="callType">
-                <option value="Outgoing">Outgoing</option>
-                <option value="Incoming">Incoming</option>
-                <option value="Follow-up">Follow-up</option>
-              </select>
-            </label>
-          </div>
-          <div class="field-row">
-            <label>
-              Call date
-              <input name="callDate" type="date" required />
-            </label>
-            <label>
-              Next follow-up
-              <input name="nextFollowUp" type="date" />
-            </label>
-          </div>
-          <label>
-            Outcome
-            <input name="outcome" type="text" placeholder="Interested, not ready, scheduled meeting..." required />
-          </label>
-          <label>
-            Notes
-            <textarea name="notes" rows="3" placeholder="Summary of conversation, promises, objections, next step..."></textarea>
-          </label>
-          <div class="modal-actions">
-            <button type="button" class="secondary-btn" data-close-modal="callModal">Cancel</button>
-            <button type="submit" class="primary-btn">Save call</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <div id="taskModal" class="modal hidden" aria-hidden="true">
-      <div class="modal-card">
-        <div class="modal-head">
-          <h3>Add daily call task</h3>
-          <button class="close-btn" data-close-modal="taskModal">×</button>
-        </div>
-        <form id="taskForm" class="stack-form">
-          <div class="field-row">
-            <label>
-              Client
-              <input name="clientName" type="text" placeholder="Enter client name" required />
-            </label>
-            <label>
-              Note
-              <input name="note" type="text" placeholder="Add a calling note" />
-            </label>
-          </div>
-          <label>
-            Client code
-            <input name="clientCode" type="text" placeholder="Enter client code" required />
-          </label>
-          <div class="modal-actions">
-            <button type="button" class="secondary-btn" data-close-modal="taskModal">Cancel</button>
-            <button type="submit" class="primary-btn">Save task</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <div id="relationModal" class="modal hidden" aria-hidden="true">
-      <div class="modal-card">
-        <div class="modal-head">
-          <h3>Relationship note</h3>
-          <button class="close-btn" data-close-modal="relationModal">×</button>
-        </div>
-        <form id="relationForm" class="stack-form">
-          <div class="field-row">
-            <label>
-              Client
-              <select name="clientId" id="relationClientSelect"></select>
-            </label>
-            <label>
-              Relationship type
-              <select name="relationType">
-                <option value="Customer">Customer</option>
-                <option value="Partner">Partner</option>
-                <option value="Supplier">Supplier</option>
-                <option value="Referral">Referral</option>
-                <option value="Family">Family</option>
-              </select>
-            </label>
-          </div>
-          <label>
-            Status
-            <select name="status">
-              <option value="Strong">Strong</option>
-              <option value="Developing">Developing</option>
-              <option value="Needs attention">Needs attention</option>
-              <option value="Inactive">Inactive</option>
-            </select>
-          </label>
-          <label>
-            Notes
-            <textarea name="notes" rows="4" placeholder="How the relationship is developing and what should be managed..."></textarea>
-          </label>
-          <div class="modal-actions">
-            <button type="button" class="secondary-btn" data-close-modal="relationModal">Cancel</button>
-            <button type="submit" class="primary-btn">Save relation</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <div id="passwordModal" class="modal hidden" aria-hidden="true">
-      <div class="modal-card">
-        <div class="modal-head">
-          <h3 id="passwordModalTitle">Protect your backups</h3>
-        </div>
-        <p id="passwordModalMessage" class="modal-note">Create a password for backup files downloaded to this device.</p>
-        <form id="passwordForm" class="stack-form">
-          <label>
-            Password
-            <input name="password" type="password" minlength="8" autocomplete="new-password" required />
-          </label>
-          <label id="passwordConfirmField">
-            Confirm password
-            <input name="confirmPassword" type="password" minlength="8" autocomplete="new-password" required />
-          </label>
-          <p id="passwordError" class="form-error hidden"></p>
-          <div class="modal-actions">
-            <button type="submit" class="primary-btn" id="passwordSubmitBtn">Set password</button>
-          </div>
-        </form>
-      </div>
-    </div>
-
-    <script src="client-profile.js"></script>
-    <script src="daily-tasks.js"></script>
-    <script src="app.js"></script>
+        <div class="dialog-footer"><button type="button" class="button button-quiet" id="activity-cancel">Cancel</button><button type="submit" class="button button-primary">Save activity <span>↗</span></button></div>
+      </form>
+    </dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="./app.js?v=7"></script>
   </body>
 </html>

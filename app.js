@@ -1,988 +1,661 @@
-const STORAGE_KEY = 'client-contact-crm-v1';
-const THEME_STORAGE_KEY = 'client-contact-crm-theme';
-const BACKUP_PASSWORD_KEY = 'client-contact-crm-backup-password-v1';
-const BACKUP_SESSION_KEY = 'client-contact-crm-backup-session-v1';
-const AUTO_BACKUP_KEY = 'client-contact-crm-auto-backup-v1';
-const BACKUP_FORMAT = 'client-contact-crm-encrypted-backup-v1';
-const PBKDF2_ITERATIONS = 150000;
+const starterRecords = { contacts: [], activities: [] };
+const serviceLines = ['Mutual funds', 'Stock broking', 'Insurance'];
+const legacyStages = { Lead: 'Enquiry', Qualified: 'KYC pending', Proposal: 'Onboarding', Customer: 'Active client' };
 
-const defaultState = {
-  clients: [
-    {
-      id: 'c1',
-      name: 'Nadia Wilson',
-      company: 'Peak Advisory',
-      phone: '+1 (415) 310-1101',
-      email: 'nadia@peakadvisory.com',
-      address: '125 Market St, San Francisco, CA 94103',
-      relationType: 'Customer',
-      status: 'Active',
-      notes: 'Prefers calls in the morning and likes clear summaries.'
-    },
-    {
-      id: 'c2',
-      name: 'Marcus Lee',
-      company: 'Harbor Partners',
-      phone: '+1 (212) 540-2210',
-      email: 'marcus@harborpartners.com',
-      address: '88 Hudson Ave, New York, NY 10013',
-      relationType: 'Partner',
-      status: 'Warm',
-      notes: 'Strong relationship and recurring collaboration.'
-    }
-  ],
-  calls: [
-    {
-      id: 'l1',
-      clientId: 'c1',
-      callType: 'Outgoing',
-      callDate: '2026-08-03',
-      outcome: 'Interested in service renewal',
-      nextFollowUp: '2026-08-10',
-      notes: 'Requested a written update before final decision.'
-    },
-    {
-      id: 'l2',
-      clientId: 'c2',
-      callType: 'Follow-up',
-      callDate: '2026-08-05',
-      outcome: 'Meeting scheduled',
-      nextFollowUp: '2026-08-12',
-      notes: 'Discussed future collaboration and onboarding steps.'
-    }
-  ],
-  relations: [
-    {
-      id: 'r1',
-      clientId: 'c1',
-      relationType: 'Customer',
-      status: 'Strong',
-      notes: 'Looks for quick responses and personalized updates.'
-    },
-    {
-      id: 'r2',
-      clientId: 'c2',
-      relationType: 'Partner',
-      status: 'Developing',
-      notes: 'Potential for expanded business relationship.'
-    }
-  ],
-  tasks: [],
-  backups: [
-    {
-      id: 'b1',
-      exportedAt: new Date().toISOString(),
-      label: 'Initial client CRM baseline'
-    }
-  ]
-};
-
-const state = loadState();
-let selectedClientId = state.clients[0]?.id || null;
-
-const elements = {
-  clientCount: document.querySelector('#clientCount'),
-  callCount: document.querySelector('#callCount'),
-  followupCount: document.querySelector('#followupCount'),
-  relationCount: document.querySelector('#relationCount'),
-  clientsList: document.querySelector('#clientsList'),
-  callsList: document.querySelector('#callsList'),
-  relationsList: document.querySelector('#relationsList'),
-  clientDetailsContainer: document.querySelector('#clientDetailsContainer'),
-  dailyTasksList: document.querySelector('#dailyTasksList'),
-  backupList: document.querySelector('#backupList'),
-  clientsSummary: document.querySelector('#clientsSummary'),
-  globalSearch: document.querySelector('#globalSearch'),
-  actionBtn: document.querySelector('#actionBtn'),
-  actionMenu: document.querySelector('#actionMenu'),
-  themeToggleBtn: document.querySelector('#themeToggleBtn'),
-  backupBtn: document.querySelector('#backupBtn'),
-  restoreInput: document.querySelector('#restoreInput')
-};
-
-const modals = {
-  clientModal: document.querySelector('#clientModal'),
-  editClientModal: document.querySelector('#editClientModal'),
-  callModal: document.querySelector('#callModal'),
-  taskModal: document.querySelector('#taskModal'),
-  relationModal: document.querySelector('#relationModal'),
-  passwordModal: document.querySelector('#passwordModal')
-};
-
-let backupPassword = null;
-
-function clone(value) {
-  return JSON.parse(JSON.stringify(value));
+function dateOffset(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return localDateValue(date);
 }
 
-function getTodayDateValue() {
-  const today = new Date();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  return `${today.getFullYear()}-${month}-${day}`;
+function localDateValue(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
-function resetDailyTasks(tasks) {
-  const today = getTodayDateValue();
-  return tasks.map((task) => {
-    if (task.completedOn !== today) {
-      return { ...task, taskDate: today, completed: false };
-    }
+const state = { contacts: [], activities: [] };
+let activeView = 'overview';
+let contactFilter = 'All contacts';
+let searchQuery = '';
+let ownerFilter = 'all';
+let toastTimer;
 
-    return task;
-  });
+const viewRoot = document.querySelector('#view-root');
+const dialog = document.querySelector('#record-dialog');
+const recordForm = document.querySelector('#record-form');
+const customExportDialog = document.querySelector('#custom-export-dialog');
+const customExportForm = document.querySelector('#custom-export-form');
+const activityDialog = document.querySelector('#activity-dialog');
+const activityForm = document.querySelector('#activity-form');
+const exportColumnDefinitions = [
+  { key: 'id', header: 'ID' },
+  { key: 'name', header: 'Name' },
+  { key: 'company', header: 'Company' },
+  { key: 'email', header: 'Email' },
+  { key: 'phone', header: 'Phone' },
+  { key: 'stage', header: 'Stage' },
+  { key: 'value', header: 'Deal value' },
+  { key: 'owner', header: 'Employee / advisor' },
+  { key: 'nextStep', header: 'Next step' },
+  { key: 'dueDate', header: 'Follow-up date' },
+  { key: 'createdAt', header: 'Created date' },
+  { key: 'services', header: 'Service lines' },
+  { key: 'clientType', header: 'Client profile' },
+  { key: 'portfolioValue', header: 'Tracked portfolio value' },
+  { key: 'renewalDate', header: 'Insurance renewal' },
+  { key: 'source', header: 'Lead source' },
+  { key: 'callStatus', header: 'Call status' },
+  { key: 'clientCode', header: 'Client code' }
+];
+
+const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
+const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const longDate = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[character]);
 }
 
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) {
-      return clone(defaultState);
-    }
-
-    const parsed = JSON.parse(raw);
-    return {
-      clients: Array.isArray(parsed.clients) ? parsed.clients : [],
-      calls: Array.isArray(parsed.calls) ? parsed.calls : [],
-      relations: Array.isArray(parsed.relations) ? parsed.relations : [],
-      tasks: resetDailyTasks(Array.isArray(parsed.tasks) ? parsed.tasks : []),
-      backups: Array.isArray(parsed.backups) ? parsed.backups : []
-    };
-  } catch (error) {
-    console.error('Unable to read local storage:', error);
-    return clone(defaultState);
-  }
+function initials(name) {
+  return String(name || '?').split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
 }
 
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  saveAutomaticBackup();
+function formatDate(value) {
+  if (!value) return 'No date';
+  const date = new Date(`${value}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return 'No date';
+  return shortDate.format(date);
 }
 
-function getBackupPayload(exportedAt = new Date().toISOString()) {
+function dayLabel(value) {
+  if (!value) return 'No date set';
+  const today = localDateValue(new Date());
+  const tomorrow = dateOffset(1);
+  if (value === today) return 'Today';
+  if (value === tomorrow) return 'Tomorrow';
+  return formatDate(value);
+}
+
+function stageClass(stage) {
+  return String(stage).toLowerCase().replace(/[^a-z]+/g, '-');
+}
+
+function normalizeContact(contact) {
+  const services = Array.isArray(contact.services)
+    ? contact.services
+    : String(contact.services || '').split(',').map((service) => service.trim());
   return {
-    exportedAt,
-    clients: state.clients,
-    calls: state.calls,
-    relations: state.relations,
-    tasks: state.tasks
+    ...contact,
+    clientCode: String(contact.clientCode || '').trim(),
+    owner: contact.owner || 'Unassigned',
+    stage: legacyStages[contact.stage] || contact.stage || 'Enquiry',
+    clientType: contact.clientType || (contact.stage === 'Customer' ? 'Investor' : 'Prospect'),
+    services: services.filter((service) => serviceLines.includes(service)),
+    portfolioValue: Number(contact.portfolioValue || 0),
+    renewalDate: contact.renewalDate || '',
+    source: contact.source || '',
+    callStatus: contact.callStatus || (contact.stage === 'Customer' ? 'Connected' : 'Ready to call')
   };
 }
 
-async function saveAutomaticBackup() {
-  if (!backupPassword) return;
+function nextClientCode(contacts = state.contacts) {
+  const used = new Set(contacts.map((contact) => contact.clientCode).filter(Boolean));
+  let sequence = 1;
+  let code = '';
+  do {
+    code = `ANGH-${String(sequence).padStart(6, '0')}`;
+    sequence += 1;
+  } while (used.has(code));
+  return code;
+}
 
+function assignMissingClientCodes(contacts) {
+  const used = new Set(contacts.map((contact) => contact.clientCode).filter(Boolean));
+  let sequence = 1;
+  return contacts.map((contact) => {
+    if (contact.clientCode) return contact;
+    let code = '';
+    do {
+      code = `ANGH-${String(sequence).padStart(6, '0')}`;
+      sequence += 1;
+    } while (used.has(code));
+    used.add(code);
+    return { ...contact, clientCode: code };
+  });
+}
+
+function visibleContacts() {
+  return ownerFilter === 'all'
+    ? state.contacts
+    : state.contacts.filter((contact) => (contact.owner || 'Unassigned') === ownerFilter);
+}
+
+function visibleActivities() {
+  const visibleIds = new Set(visibleContacts().map((contact) => contact.id));
+  return state.activities.filter((activity) => visibleIds.has(activity.contactId));
+}
+
+async function persist() {
+  const records = { contacts: state.contacts, activities: state.activities };
+  const saveStatus = document.querySelector('#save-status');
+  saveStatus.classList.remove('save-error');
+  saveStatus.textContent = 'Saving changes...';
   try {
-    const encryptedPayload = await encryptBackup(getBackupPayload(), backupPassword);
-    localStorage.setItem(AUTO_BACKUP_KEY, JSON.stringify(encryptedPayload));
+    if (window.crmStorage) {
+      await window.crmStorage.save(records);
+      saveStatus.textContent = 'Saved to Excel';
+    } else {
+      localStorage.setItem('goodwork-crm-records', JSON.stringify(records));
+      saveStatus.textContent = 'Saved in this browser';
+    }
+    return true;
   } catch (error) {
-    console.error('Unable to create automatic backup:', error);
+    console.error('Could not save CRM records:', error);
+    saveStatus.classList.add('save-error');
+    saveStatus.textContent = 'Save failed — check storage access';
+    showToast('Could not save changes. Check that the workbook is accessible and try again.');
+    return false;
   }
 }
 
-function bytesToBase64(bytes) {
-  let binary = '';
-  bytes.forEach((byte) => { binary += String.fromCharCode(byte); });
-  return btoa(binary);
-}
-
-function base64ToBytes(value) {
-  return Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
-}
-
-async function derivePasswordBytes(password, salt) {
-  const material = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(password),
-    'PBKDF2',
-    false,
-    ['deriveBits']
-  );
-  return new Uint8Array(await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations: PBKDF2_ITERATIONS, hash: 'SHA-256' },
-    material,
-    256
-  ));
-}
-
-async function createPasswordRecord(password) {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const verifier = await derivePasswordBytes(password, salt);
-  return { salt: bytesToBase64(salt), verifier: bytesToBase64(verifier) };
-}
-
-async function passwordMatches(password, record) {
-  const verifier = await derivePasswordBytes(password, base64ToBytes(record.salt));
-  const expected = base64ToBytes(record.verifier);
-  return verifier.length === expected.length && verifier.every((byte, index) => byte === expected[index]);
-}
-
-async function encryptBackup(payload, password) {
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const passwordBytes = await derivePasswordBytes(password, salt);
-  const key = await crypto.subtle.importKey('raw', passwordBytes, 'AES-GCM', false, ['encrypt']);
-  const encrypted = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    key,
-    new TextEncoder().encode(JSON.stringify(payload))
-  );
-
-  return {
-    format: BACKUP_FORMAT,
-    salt: bytesToBase64(salt),
-    iv: bytesToBase64(iv),
-    data: bytesToBase64(new Uint8Array(encrypted))
-  };
-}
-
-async function decryptBackup(encryptedBackup, password) {
-  if (encryptedBackup?.format !== BACKUP_FORMAT) {
-    throw new Error('Unsupported backup format');
+async function initialize() {
+  try {
+    const records = window.crmStorage
+      ? await window.crmStorage.load()
+      : JSON.parse(localStorage.getItem('goodwork-crm-records') || 'null');
+    const initial = records && Array.isArray(records.contacts) && Array.isArray(records.activities)
+      ? records
+      : starterRecords;
+    const normalizedContacts = initial.contacts.map(normalizeContact);
+    state.contacts = assignMissingClientCodes(normalizedContacts);
+    state.activities = initial.activities;
+    if (!records || normalizedContacts.some((contact) => !contact.clientCode)) await persist();
+    else document.querySelector('#save-status').textContent = window.crmStorage ? 'Excel autosave ready' : 'Browser autosave ready';
+  } catch (error) {
+    state.contacts = starterRecords.contacts;
+    state.activities = starterRecords.activities;
+    const saveStatus = document.querySelector('#save-status');
+    saveStatus.classList.add('save-error');
+    saveStatus.textContent = 'Could not load saved records';
+    showToast('Could not load saved records. Check your workbook and try again.');
   }
-
-  const passwordBytes = await derivePasswordBytes(password, base64ToBytes(encryptedBackup.salt));
-  const key = await crypto.subtle.importKey('raw', passwordBytes, 'AES-GCM', false, ['decrypt']);
-  const decrypted = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: base64ToBytes(encryptedBackup.iv) },
-    key,
-    base64ToBytes(encryptedBackup.data)
-  );
-  return JSON.parse(new TextDecoder().decode(decrypted));
+  render();
 }
 
-function showPasswordModal(mode) {
-  const isSetup = mode === 'setup';
-  document.querySelector('#passwordModalTitle').textContent = isSetup ? 'Protect your backups' : 'Unlock your backups';
-  document.querySelector('#passwordModalMessage').textContent = isSetup
-    ? 'Create a password for backup files downloaded to this device.'
-    : 'Enter your backup password to enable encrypted backup downloads.';
-  document.querySelector('#passwordConfirmField').classList.toggle('hidden', !isSetup);
-  document.querySelector('#passwordForm input[name="confirmPassword"]').disabled = !isSetup;
-  document.querySelector('#passwordForm input[name="password"]').setAttribute('autocomplete', isSetup ? 'new-password' : 'current-password');
-  document.querySelector('#passwordSubmitBtn').textContent = isSetup ? 'Set password' : 'Unlock backups';
-  document.querySelector('#passwordError').classList.add('hidden');
-  document.querySelector('#passwordForm').dataset.mode = mode;
-  openModal('passwordModal');
-}
-
-async function initializeBackupSecurity() {
-  const passwordRecord = localStorage.getItem(BACKUP_PASSWORD_KEY);
-  const sessionPassword = sessionStorage.getItem(BACKUP_SESSION_KEY);
-
-  if (passwordRecord && sessionPassword && await passwordMatches(sessionPassword, JSON.parse(passwordRecord))) {
-    backupPassword = sessionPassword;
-    return;
-  }
-
-  sessionStorage.removeItem(BACKUP_SESSION_KEY);
-  showPasswordModal(passwordRecord ? 'unlock' : 'setup');
-}
-
-function applyTheme(themeName) {
-  const theme = themeName === 'dark' ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', theme);
-  localStorage.setItem(THEME_STORAGE_KEY, theme);
-
-  if (elements.themeToggleBtn) {
-    elements.themeToggleBtn.textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
+async function loadAppVersion() {
+  const versionLabel = document.querySelector('#app-version');
+  const moreVersion = document.querySelector('#more-version');
+  try {
+    const version = window.crmStorage?.getVersion ? await window.crmStorage.getVersion() : null;
+    const label = version ? `Version ${version}` : 'Browser preview';
+    versionLabel.textContent = label;
+    moreVersion.textContent = label;
+  } catch (error) {
+    versionLabel.textContent = 'Version unavailable';
+    moreVersion.textContent = 'Version unavailable';
   }
 }
 
-function getClientName(clientId) {
-  const client = state.clients.find((item) => item.id === clientId);
-  return client ? client.name : 'Unknown client';
+function showToast(message) {
+  const toast = document.querySelector('#toast');
+  toast.textContent = message;
+  toast.classList.add('visible');
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toast.classList.remove('visible'), 2800);
 }
 
-function getInitials(name) {
-  return name
-    .split(' ')
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join('') || 'C';
-}
-
-function updateCounts() {
-  if (elements.clientCount) elements.clientCount.textContent = state.clients.length;
-  if (elements.callCount) elements.callCount.textContent = state.calls.length;
-  if (elements.followupCount) elements.followupCount.textContent = state.calls.filter((call) => call.nextFollowUp).length;
-  if (elements.relationCount) elements.relationCount.textContent = state.relations.length;
-  if (elements.clientsSummary) elements.clientsSummary.textContent = `${state.clients.length} active contacts`;
-}
-
-function renderClientDetail(clientId) {
-  const client = state.clients.find((item) => item.id === clientId);
-  if (!client) {
-    elements.clientDetailsContainer.classList.add('hidden');
-    elements.clientDetailsContainer.innerHTML = '';
-    return;
-  }
-
-  selectedClientId = clientId;
-  const recentCalls = state.calls.filter((call) => call.clientId === client.id).slice(0, 4);
-  const clientRelations = state.relations.filter((relation) => relation.clientId === client.id);
-
-  ClientProfile.render({
-    container: elements.clientDetailsContainer,
-    client,
-    recentCalls,
-    clientRelations,
-    getInitials
+function setView(view) {
+  activeView = view;
+  document.querySelectorAll('.nav-item').forEach((button) => {
+    button.classList.toggle('active', button.dataset.view === view);
   });
+  render();
 }
 
-function renderClients() {
-  const query = elements.globalSearch.value.trim().toLowerCase();
-  const layout = document.querySelector('.layout');
-  ClientProfile.render({
-    container: elements.clientDetailsContainer,
-    client: null
-  });
-
-  if (!query) {
-    layout.classList.add('client-results-collapsed');
-    elements.clientsList.classList.add('hidden');
-    elements.clientsList.innerHTML = '';
-    return;
-  }
-
-  layout.classList.remove('client-results-collapsed');
-  elements.clientsList.classList.remove('hidden');
-
-  const filtered = state.clients.filter((client) => {
-    const haystack = [
-      client.name,
-      client.company,
-      client.address,
-      client.phone,
-      client.email,
-      client.clientCode,
-      client.relationType,
-      client.notes
-    ].join(' ').toLowerCase();
-    return haystack.includes(query);
-  });
-
-  if (!filtered.length) {
-    elements.clientsList.innerHTML = '<div class="empty-state">No client records match your current search.</div>';
-    return;
-  }
-
-  elements.clientsList.innerHTML = filtered
-    .map(
-      (client) => `
-        <article class="client-card ${selectedClientId === client.id ? 'active' : ''}" data-client-detail="${client.id}">
-          <div class="client-top">
-            <div class="avatar">${getInitials(client.name)}</div>
-            <div>
-              <h3>${client.name}</h3>
-              <p class="client-role">${client.company || 'Individual client'}</p>
-            </div>
-          </div>
-          <div class="tag-list">
-            <span class="tag">${client.status}</span>
-            <span class="tag">${client.relationType}</span>
-          </div>
-          <ul class="meta-list">
-            <li>Phone: ${client.phone || 'Phone not listed'}</li>
-          </ul>
-        </article>
-      `
-    )
-    .join('');
+function render() {
+  const contacts = visibleContacts();
+  document.querySelector('#contact-count').textContent = contacts.length || '';
+  document.querySelector('#activity-count').textContent = visibleActivities().length || '';
+  document.querySelector('#call-count').textContent = coldCallQueue(contacts).length || '';
+  if (activeView === 'overview') renderOverview();
+  if (activeView === 'contacts') renderContacts();
+  if (activeView === 'deals') renderDeals();
+  if (activeView === 'outreach') renderOutreach();
+  if (activeView === 'activity') renderActivity();
 }
 
-function renderDailyTasks() {
-  const today = getTodayDateValue();
-  const dateParts = today.split('-');
-  const dailyTasksDate = document.querySelector('#dailyTasksDate');
-  if (dailyTasksDate) {
-    dailyTasksDate.textContent = `${dateParts[2]}-${dateParts[1]}-${dateParts[0]}`;
+function coldCallQueue(contacts = visibleContacts()) {
+  const today = localDateValue(new Date());
+  return contacts.filter((contact) => contact.phone
+    && contact.clientType === 'Prospect'
+    && ['Ready to call', 'Callback due'].includes(contact.callStatus)
+    && (!contact.dueDate || contact.dueDate <= today))
+    .sort((left, right) => (left.dueDate || '').localeCompare(right.dueDate || '') || left.name.localeCompare(right.name));
+}
+
+function pageHeading(eyebrow, title, description, actionLabel = 'Add client', action = 'add') {
+  return `<div class="page-heading"><div><p class="eyebrow">${eyebrow}</p><h1>${title}</h1><p class="page-description">${description}</p></div><button class="button button-primary" data-action="${action}"><span class="button-plus">${action === 'add' ? '+' : '↗'}</span>${actionLabel}</button></div>`;
+}
+
+function renderOverview() {
+  const contacts = visibleContacts();
+  const activities = visibleActivities();
+  const activePipeline = contacts.filter((contact) => !['Active client', 'Review due', 'Policy renewal'].includes(contact.stage));
+  const pipelineValue = activePipeline.reduce((total, contact) => total + Number(contact.value || 0), 0);
+  const today = localDateValue(new Date());
+  const dueToday = contacts.filter((contact) => contact.dueDate && contact.dueDate <= today).length;
+  const mutualFundClients = contacts.filter((contact) => contact.services.includes('Mutual funds'));
+  const brokingClients = contacts.filter((contact) => contact.services.includes('Stock broking')).length;
+  const trackedAum = mutualFundClients.reduce((total, contact) => total + Number(contact.portfolioValue || 0), 0);
+  const renewalWindow = dateOffset(30);
+  const renewals = contacts.filter((contact) => contact.renewalDate && contact.renewalDate <= renewalWindow)
+    .sort((left, right) => left.renewalDate.localeCompare(right.renewalDate));
+  const upcoming = [...contacts].filter((contact) => contact.dueDate).sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 4);
+  const recent = [...activities].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+
+  viewRoot.innerHTML = `
+    ${pageHeading(`ADVISOR WORKSPACE · ${escapeHtml(longDate.format(new Date()).toUpperCase())}`, 'Financial services overview', 'A practical client desk for mutual funds, stock broking, and insurance.')}
+    <section class="welcome-strip">
+      <div class="welcome-copy"><span class="welcome-mark">✳</span><div><p class="welcome-kicker">ISHVANTA DIGI SERVICES</p><h2>One client view across three services.</h2><p>Track onboarding, portfolio reviews, broking support, and policy renewals.</p></div></div>
+      <div class="welcome-note"><span>YOUR NEXT CLIENT ACTION</span><strong>${upcoming.length ? escapeHtml(upcoming[0].nextStep || 'Check in') : 'Add your first client'}</strong><small>${upcoming.length ? `${escapeHtml(upcoming[0].name)} · ${dayLabel(upcoming[0].dueDate)}` : 'Build your client book'}</small></div>
+    </section>
+    <section class="metric-grid" aria-label="Financial services metrics">
+      <article class="metric-card metric-highlight"><div class="metric-top"><span>OPEN PIPELINE</span><span class="metric-symbol">↗</span></div><strong>${currency.format(pipelineValue)}</strong><small>${activePipeline.length} active ${activePipeline.length === 1 ? 'deal' : 'deals'}</small><div class="metric-rule"><span style="width:${Math.min(100, Math.max(8, activePipeline.length * 13))}%"></span></div></article>
+      <article class="metric-card"><div class="metric-top"><span>MUTUAL FUND AUM</span><span class="metric-symbol metric-symbol-sage">₹</span></div><strong>${currency.format(trackedAum)}</strong><small>Tracked across ${mutualFundClients.length} ${mutualFundClients.length === 1 ? 'client' : 'clients'}</small><div class="metric-detail"><i class="metric-dot dot-green"></i>Indicative client-book value</div></article>
+      <article class="metric-card"><div class="metric-top"><span>BROKING CLIENTS</span><span class="metric-symbol metric-symbol-amber">↗</span></div><strong>${brokingClients}</strong><small>Tagged for stock broking</small><div class="metric-detail"><i class="metric-dot dot-amber"></i>Review and service queue</div></article>
+      <article class="metric-card"><div class="metric-top"><span>INSURANCE RENEWALS</span><span class="metric-symbol metric-symbol-coral">◷</span></div><strong>${renewals.length}</strong><small>Overdue or due within 30 days</small><div class="metric-detail"><i class="metric-dot dot-coral"></i>${dueToday} client follow-ups due</div></article>
+    </section>
+    <section class="dashboard-grid">
+      <div class="panel followup-panel"><div class="panel-heading"><div><p class="eyebrow">CLIENT SERVICE QUEUE</p><h2>Next client actions</h2></div><button class="text-button" data-view-link="contacts">All clients <span>↗</span></button></div>
+        ${upcoming.length ? `<div class="followup-list">${upcoming.map((contact) => `<article class="followup-row"><div class="date-tile"><strong>${escapeHtml(formatDate(contact.dueDate).split(' ')[1])}</strong><small>${escapeHtml(formatDate(contact.dueDate).split(' ')[0])}</small></div><div class="followup-person"><strong>${escapeHtml(contact.name)}</strong><small>${escapeHtml(contact.company)} · ${escapeHtml(contact.nextStep || 'Follow up')}</small></div><span class="due-label ${contact.dueDate < today ? 'due-overdue' : ''}">${escapeHtml(dayLabel(contact.dueDate))}</span><button class="row-action" data-action="complete-followup" data-id="${escapeHtml(contact.id)}" title="Complete follow-up" aria-label="Complete follow-up for ${escapeHtml(contact.name)}">✓</button><button class="row-action" data-action="snooze-followup" data-id="${escapeHtml(contact.id)}" title="Move to tomorrow" aria-label="Move ${escapeHtml(contact.name)} follow-up to tomorrow">↻</button><button class="row-action" data-action="edit" data-id="${escapeHtml(contact.id)}" aria-label="Edit ${escapeHtml(contact.name)}">↗</button></article>`).join('')}</div>` : `<div class="empty-state"><span>◷</span><strong>No follow-ups yet</strong><p>Add a contact and choose a date to see it here.</p></div>`}
+      </div>
+      <div class="panel activity-panel"><div class="panel-heading"><div><p class="eyebrow">THE LATEST</p><h2>Recent client activity</h2></div><button class="text-button" data-view-link="activity">View all <span>↗</span></button></div>
+        ${recent.length ? `<div class="activity-list">${recent.map((item) => activityRow(item)).join('')}</div>` : `<div class="empty-state"><span>✳</span><strong>Your story starts here</strong><p>Saved contact updates appear in this timeline.</p></div>`}
+      </div>
+    </section>
+    <section class="panel renewal-panel"><div class="panel-heading"><div><p class="eyebrow">INSURANCE SERVICE</p><h2>Policy renewals</h2></div><span class="table-total">Overdue / next 30 days</span></div>${renewals.length ? `<div class="followup-list">${renewals.slice(0, 4).map((contact) => `<article class="followup-row"><div class="date-tile"><strong>${escapeHtml(formatDate(contact.renewalDate).split(' ')[1])}</strong><small>${escapeHtml(formatDate(contact.renewalDate).split(' ')[0])}</small></div><div class="followup-person"><strong>${escapeHtml(contact.name)}</strong><small>${escapeHtml(contact.company || contact.clientType || 'Client')} · ${escapeHtml(contact.services.includes('Insurance') ? 'Insurance' : 'Renewal')}</small></div><span class="due-label ${contact.renewalDate < today ? 'due-overdue' : ''}">${escapeHtml(dayLabel(contact.renewalDate))}</span><button class="row-action" data-action="edit" data-id="${escapeHtml(contact.id)}" aria-label="Edit ${escapeHtml(contact.name)} renewal">↗</button></article>`).join('')}</div>` : `<div class="empty-state"><span>◷</span><strong>No upcoming renewals</strong><p>Add a renewal date to a client record to see it here.</p></div>`}</section>`;
+}
+
+function renderContactRows(contacts, showActions = true) {
+  if (!contacts.length) return `<div class="empty-state"><span>♧</span><strong>No contacts found</strong><p>Try another search, or add someone new.</p></div>`;
+  return `<div class="table-wrap"><table class="contact-table"><thead><tr><th>CLIENT &amp; SERVICES</th><th>LIFECYCLE</th><th>AUM / VALUE</th><th>NEXT REVIEW</th>${showActions ? '<th></th>' : ''}</tr></thead><tbody>${contacts.map((contact, index) => {
+    const review = contact.nextStep ? `${contact.nextStep} · ${dayLabel(contact.dueDate)}` : dayLabel(contact.dueDate);
+    const serviceTags = contact.services.map((service) => `<span class="service-tag service-${stageClass(service)}">${escapeHtml(service)}</span>`).join('');
+    return `<tr><td><div class="person-cell"><div class="avatar avatar-${index % 5}">${escapeHtml(initials(contact.name))}</div><div><strong>${escapeHtml(contact.name)}</strong><small class="client-code">${escapeHtml(contact.clientCode)}</small><small>${escapeHtml(contact.company || contact.clientType || 'Individual client')}${contact.email ? ` · ${escapeHtml(contact.email)}` : ''}</small><small class="employee-name">Employee: ${escapeHtml(contact.owner || 'Unassigned')}</small><div class="service-tags">${serviceTags || '<span class="service-tag service-unassigned">No service selected</span>'}</div></div></div></td><td><span class="stage-badge stage-${stageClass(contact.stage)}"><i></i>${escapeHtml(contact.stage)}</span></td><td class="value-cell">${currency.format(Number(contact.portfolioValue || contact.value || 0))}</td><td><span class="followup-cell">${escapeHtml(review)}</span>${contact.renewalDate ? `<small class="renewal-hint">Renewal ${escapeHtml(dayLabel(contact.renewalDate))}</small>` : ''}</td>${showActions ? `<td><div class="table-actions"><button class="row-action" data-action="log-activity" data-id="${escapeHtml(contact.id)}" title="Log activity" aria-label="Log activity for ${escapeHtml(contact.name)}">＋</button><button class="row-action" data-action="edit" data-id="${escapeHtml(contact.id)}" title="Edit client" aria-label="Edit ${escapeHtml(contact.name)}">↗</button><button class="row-action row-delete" data-action="delete" data-id="${escapeHtml(contact.id)}" title="Delete client" aria-label="Delete ${escapeHtml(contact.name)}">×</button></div></td>` : ''}</tr>`;
+  }).join('')}</tbody></table></div>`;
+}
+
+function renderContacts() {
+  const query = searchQuery.trim().toLowerCase();
+  const today = localDateValue(new Date());
+  const allContacts = visibleContacts();
+  const contacts = allContacts.filter((contact) => {
+    const matchesQuery = !query || [contact.clientCode, contact.name, contact.company, contact.email, contact.phone, contact.owner, contact.stage, contact.clientType, contact.nextStep, contact.source, contact.callStatus, ...contact.services].some((value) => String(value || '').toLowerCase().includes(query));
+    const matchesFilter = contactFilter === 'All contacts'
+      || (contactFilter === 'Needs follow-up' ? Boolean(contact.dueDate && contact.dueDate <= today)
+        : serviceLines.includes(contactFilter) ? contact.services.includes(contactFilter)
+          : contactFilter === 'Active clients' ? ['Active client', 'Review due', 'Policy renewal'].includes(contact.stage)
+            : contact.stage === 'Enquiry' || contact.stage === 'KYC pending' || contact.stage === 'Onboarding');
+    return matchesQuery && matchesFilter;
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  viewRoot.innerHTML = `${pageHeading('YOUR NETWORK', 'Contacts', 'The people behind every good partnership.')}
+    <section class="panel directory-panel"><div class="directory-toolbar"><div class="filter-tabs">${['All contacts', 'Needs follow-up', ...serviceLines, 'Active clients'].map((filter) => {
+      const count = filter === 'All contacts' ? allContacts.length
+        : filter === 'Needs follow-up' ? allContacts.filter((contact) => contact.dueDate && contact.dueDate <= today).length
+          : serviceLines.includes(filter) ? allContacts.filter((contact) => contact.services.includes(filter)).length
+            : allContacts.filter((contact) => ['Active client', 'Review due', 'Policy renewal'].includes(contact.stage)).length;
+      return `<button class="filter-tab ${contactFilter === filter ? 'selected' : ''}" data-filter="${escapeHtml(filter)}">${escapeHtml(filter)}<span>${count}</span></button>`;
+    }).join('')}</div><span class="table-total">${contacts.length} ${contacts.length === 1 ? 'client' : 'clients'}</span></div>${renderContactRows(contacts)}</section>`;
+}
+
+function renderOutreach() {
+  const queue = coldCallQueue();
+  const ready = visibleContacts().filter((contact) => contact.clientType === 'Prospect'
+    && contact.callStatus === 'Ready to call' && contact.phone).length;
+  const callbacks = queue.filter((contact) => contact.callStatus === 'Callback due').length;
+  viewRoot.innerHTML = `${pageHeading('PROSPECTING', 'Cold-call workspace', 'Work through eligible prospects, record outcomes, and schedule callbacks.', 'Add prospect')}
+    <section class="deal-summary outreach-summary"><div><span>READY TO CALL</span><strong>${ready}</strong></div><div><span>CALLBACKS DUE</span><strong>${callbacks}</strong></div><div><span>IN TODAY’S QUEUE</span><strong>${queue.length}</strong></div></section>
+    <section class="panel outreach-panel"><div class="panel-heading"><div><p class="eyebrow">OWNER-SCOPED PROSPECTS</p><h2>Today’s call list</h2></div><span class="table-total">Do-not-call contacts are excluded</span></div>
+      ${queue.length ? `<div class="call-queue">${queue.map((contact) => `<article class="call-row"><div class="call-avatar avatar-${visibleContacts().indexOf(contact) % 5}">${escapeHtml(initials(contact.name))}</div><div class="call-person"><strong>${escapeHtml(contact.name)}</strong><small>${escapeHtml(contact.company || 'Individual prospect')} · ${escapeHtml(contact.source || 'Source not recorded')}</small></div><div class="call-phone"><strong>${escapeHtml(contact.phone)}</strong><small>${escapeHtml(contact.services.join(' · ') || 'Service not selected')}</small></div><div class="call-next"><strong>${escapeHtml(contact.nextStep || (contact.callStatus === 'Callback due' ? 'Callback' : 'Introduction'))}</strong><small>${contact.dueDate ? escapeHtml(dayLabel(contact.dueDate)) : 'First call'}</small></div><button class="button button-primary call-log-button" data-action="log-call" data-id="${escapeHtml(contact.id)}" type="button">Log call</button></article>`).join('')}</div>` : `<div class="empty-state"><span>☎</span><strong>No calls due in this view</strong><p>Add a prospect with a phone number, or switch the advisor view.</p></div>`}
+    </section><p class="local-access-note">Master view shows every advisor’s prospects. Advisor views use the assigned owner field; this local workspace does not authenticate users.</p>`;
+}
+
+function renderDeals() {
+  const stages = ['Enquiry', 'KYC pending', 'Onboarding', 'Active client', 'Review due', 'Policy renewal'];
+  const contacts = visibleContacts();
+  const prospects = contacts.filter((contact) => ['Enquiry', 'KYC pending', 'Onboarding'].includes(contact.stage));
+  const activeClients = contacts.filter((contact) => ['Active client', 'Review due', 'Policy renewal'].includes(contact.stage));
+  viewRoot.innerHTML = `${pageHeading('CLIENT LIFECYCLE', 'Client pipeline', 'Track prospects through onboarding and ongoing service.')}
+    <section class="deal-summary"><div><span>OPPORTUNITY / PREMIUM VALUE</span><strong>${currency.format(prospects.reduce((sum, contact) => sum + Number(contact.value || 0), 0))}</strong></div><div><span>IN ONBOARDING</span><strong>${prospects.length}</strong></div><div><span>ACTIVE CLIENTS</span><strong>${activeClients.length}</strong></div></section>
+    <section class="pipeline-board">${stages.map((stage) => {
+      const deals = contacts.filter((contact) => contact.stage === stage);
+      const total = deals.reduce((sum, contact) => sum + Number(contact.portfolioValue || contact.value || 0), 0);
+      return `<div class="pipeline-column"><div class="pipeline-heading"><div><i class="stage-indicator indicator-${stageClass(stage)}"></i><strong>${escapeHtml(stage)}</strong><span>${deals.length}</span></div><small>${currency.format(total)}</small></div><div class="pipeline-cards">${deals.length ? deals.map((contact) => `<article class="deal-card"><div class="deal-card-top"><span class="deal-avatar avatar-${contacts.indexOf(contact) % 5}">${escapeHtml(initials(contact.name))}</span><button class="row-action" data-action="edit" data-id="${escapeHtml(contact.id)}" aria-label="Edit ${escapeHtml(contact.name)}">↗</button></div><strong>${escapeHtml(contact.company || contact.clientType || 'Individual client')}</strong><span class="deal-contact">${escapeHtml(contact.name)}</span><div class="deal-card-bottom"><strong>${currency.format(Number(contact.portfolioValue || contact.value || 0))}</strong><span>${escapeHtml(dayLabel(contact.dueDate))}</span></div></article>`).join('') : `<button class="pipeline-empty" data-action="add">+ Add a client</button>`}</div></div>`;
+    }).join('')}</section>`;
+}
+
+function activityRow(item) {
+  const contact = state.contacts.find((record) => record.id === item.contactId);
+  return `<article class="activity-row"><div class="activity-mark">${contact ? escapeHtml(initials(contact.name)) : '✳'}</div><div class="activity-copy"><p>${escapeHtml(item.text)}</p><small>${contact ? `${escapeHtml(contact.name)} · ` : ''}${escapeHtml(formatDate(item.date))}</small></div></article>`;
+}
+
+function renderActivity() {
+  const items = [...visibleActivities()].sort((a, b) => b.date.localeCompare(a.date));
+  viewRoot.innerHTML = `${pageHeading('A RUNNING RECORD', 'Activity', 'The small moments that keep good work moving.', 'Log activity', 'log-activity')}
+    <section class="panel timeline-panel"><div class="panel-heading"><div><p class="eyebrow">ALL UPDATES</p><h2>Workspace timeline</h2></div><span class="table-total">${items.length} updates</span></div>${items.length ? `<div class="activity-list activity-list-large">${items.map((item) => activityRow(item)).join('')}</div>` : `<div class="empty-state"><span>✳</span><strong>No activity to show</strong><p>Updates appear here when you add or edit contacts.</p></div>`}</section>`;
+}
+
+function openRecord(contact) {
+  recordForm.reset();
+  document.querySelector('#record-id').value = contact?.id || '';
+  document.querySelector('#field-client-code').value = contact?.clientCode || nextClientCode();
+  document.querySelector('#dialog-title').textContent = contact ? 'Edit client' : 'Add a client';
+  document.querySelector('#dialog-eyebrow').textContent = contact ? 'UPDATE CLIENT PROFILE' : 'NEW CLIENT';
+  document.querySelector('#field-name').value = contact?.name || '';
+  document.querySelector('#field-company').value = contact?.company || '';
+  document.querySelector('#field-email').value = contact?.email || '';
+  document.querySelector('#field-phone').value = contact?.phone || '';
+  document.querySelector('#field-client-type').value = contact?.clientType || 'Prospect';
+  document.querySelector('#field-stage').value = contact?.stage || 'Enquiry';
+  document.querySelector('#field-source').value = contact?.source || '';
+  document.querySelector('#field-call-status').value = contact?.callStatus || 'Ready to call';
+  document.querySelectorAll('[name="service-line"]').forEach((input) => {
+    input.checked = contact?.services?.includes(input.value) || false;
+  });
+  document.querySelector('#field-value').value = contact?.value ?? '';
+  document.querySelector('#field-portfolio-value').value = contact?.portfolioValue ?? '';
+  document.querySelector('#field-owner').value = contact?.owner || (ownerFilter === 'all' ? '' : ownerFilter);
+  document.querySelector('#field-next-step').value = contact?.nextStep || '';
+  document.querySelector('#field-due-date').value = contact?.dueDate || '';
+  document.querySelector('#field-renewal-date').value = contact?.renewalDate || '';
+  dialog.showModal();
+  document.querySelector('#field-name').focus();
+}
+
+function updateCallFields() {
+  const isCall = document.querySelector('#activity-type').value === 'Call';
+  document.querySelector('#call-outcome-field').hidden = !isCall;
+  document.querySelector('#callback-date-field').hidden = !isCall
+    || !['No answer', 'Callback requested', 'Interested'].includes(document.querySelector('#activity-outcome').value);
+}
+
+function openActivity(contactId = '', activityType = '') {
+  const contacts = visibleContacts();
+  if (!contacts.length) {
+    showToast('Add a contact before logging activity.');
+    return;
   }
+  const contactSelect = document.querySelector('#activity-contact');
+  contactSelect.replaceChildren(...contacts.map((contact) => {
+    const option = document.createElement('option');
+    option.value = contact.id;
+    option.textContent = `${contact.name}${contact.company ? ` · ${contact.company}` : ''}`;
+    return option;
+  }));
+  activityForm.reset();
+  contactSelect.value = contacts.some((contact) => contact.id === contactId) ? contactId : contacts[0].id;
+  if (activityType) document.querySelector('#activity-type').value = activityType;
+  document.querySelector('#activity-date').value = localDateValue(new Date());
+  document.querySelector('#activity-callback-date').value = '';
+  updateCallFields();
+  activityDialog.showModal();
+  document.querySelector('#activity-summary').focus();
+}
 
-  DailyTasks.render({
-    container: elements.dailyTasksList,
-    tasks: state.tasks,
-    getClientName,
-    onChange(taskId, completed) {
-      const task = state.tasks.find((item) => item.id === taskId);
-      if (!task) return;
-
-      task.completed = completed;
-      task.completedOn = completed ? getTodayDateValue() : null;
-      saveState();
-      renderDailyTasks();
-    },
-    onDelete(taskId) {
-      state.tasks = state.tasks.filter((item) => item.id !== taskId);
-      saveState();
-      renderDailyTasks();
+async function saveActivity(event) {
+  event.preventDefault();
+  const contactId = document.querySelector('#activity-contact').value;
+  const contact = state.contacts.find((item) => item.id === contactId);
+  const summary = document.querySelector('#activity-summary').value.trim();
+  if (!contact || !summary) return;
+  const type = document.querySelector('#activity-type').value;
+  const outcome = type === 'Call' ? document.querySelector('#activity-outcome').value : '';
+  const callbackDate = document.querySelector('#activity-callback-date').value || dateOffset(1);
+  if (type === 'Call') {
+    if (outcome === 'No answer' || outcome === 'Callback requested') {
+      contact.callStatus = 'Callback due';
+      contact.nextStep = outcome === 'No answer' ? 'Try calling again' : 'Requested callback';
+      contact.dueDate = callbackDate;
+    } else if (outcome === 'Interested') {
+      contact.callStatus = 'Connected';
+      contact.stage = 'Enquiry';
+      contact.nextStep = 'Discuss service fit';
+      contact.dueDate = callbackDate;
+    } else if (outcome === 'Not interested') {
+      contact.callStatus = 'Not interested';
+      contact.nextStep = '';
+      contact.dueDate = '';
+    } else if (outcome === 'Do not call') {
+      contact.callStatus = 'Do not call';
+      contact.nextStep = '';
+      contact.dueDate = '';
+    } else {
+      contact.callStatus = 'Connected';
     }
+  }
+  state.activities.unshift({
+    id: `a-${crypto.randomUUID()}`,
+    contactId,
+    text: `${type}${outcome ? ` · ${outcome}` : ''}: ${summary}`,
+    date: document.querySelector('#activity-date').value || localDateValue(new Date())
+  });
+  activityDialog.close();
+  const saved = await persist();
+  render();
+  if (saved) showToast(`${type} logged for ${contact.name}`);
+}
+
+async function completeFollowup(id) {
+  const contact = state.contacts.find((item) => item.id === id);
+  if (!contact) return;
+  state.activities.unshift({
+    id: `a-${crypto.randomUUID()}`,
+    contactId: contact.id,
+    text: `Follow-up completed: ${contact.nextStep || 'Check-in'}`,
+    date: localDateValue(new Date())
+  });
+  contact.dueDate = '';
+  contact.nextStep = '';
+  const saved = await persist();
+  render();
+  if (saved) showToast(`Follow-up completed for ${contact.name}`);
+}
+
+async function snoozeFollowup(id) {
+  const contact = state.contacts.find((item) => item.id === id);
+  if (!contact) return;
+  contact.dueDate = dateOffset(1);
+  state.activities.unshift({
+    id: `a-${crypto.randomUUID()}`,
+    contactId: contact.id,
+    text: `Follow-up moved to tomorrow: ${contact.nextStep || 'Check-in'}`,
+    date: localDateValue(new Date())
+  });
+  const saved = await persist();
+  render();
+  if (saved) showToast(`${contact.name} moved to tomorrow`);
+}
+
+function addActivity(contact, isNew) {
+  const verb = isNew ? 'added to your contacts.' : 'contact details updated.';
+  state.activities.unshift({
+    id: `a-${crypto.randomUUID()}`,
+    contactId: contact.id,
+    text: `${contact.name} at ${contact.company} ${verb}`,
+    date: localDateValue(new Date())
   });
 }
 
-function renderCalls() {
-  const query = elements.globalSearch.value.trim().toLowerCase();
-  const filtered = state.calls.filter((call) => {
-    if (!query) return true;
-    const haystack = [
-      getClientName(call.clientId),
-      call.callType,
-      call.outcome,
-      call.notes,
-      call.nextFollowUp
-    ].join(' ').toLowerCase();
-    return haystack.includes(query);
-  });
+async function saveRecord(event) {
+  event.preventDefault();
+  const id = document.querySelector('#record-id').value;
+  const existing = state.contacts.find((contact) => contact.id === id);
+  const contact = {
+    id: id || `c-${crypto.randomUUID()}`,
+    clientCode: existing?.clientCode || document.querySelector('#field-client-code').value || nextClientCode(),
+    name: document.querySelector('#field-name').value.trim(),
+    company: document.querySelector('#field-company').value.trim(),
+    email: document.querySelector('#field-email').value.trim(),
+    phone: document.querySelector('#field-phone').value.trim(),
+    clientType: document.querySelector('#field-client-type').value,
+    stage: document.querySelector('#field-stage').value,
+    source: document.querySelector('#field-source').value,
+    callStatus: document.querySelector('#field-call-status').value,
+    value: Number(document.querySelector('#field-value').value || 0),
+    portfolioValue: Number(document.querySelector('#field-portfolio-value').value || 0),
+    services: [...document.querySelectorAll('[name="service-line"]:checked')].map((input) => input.value),
+    owner: document.querySelector('#field-owner').value.trim() || (ownerFilter === 'all' ? 'Unassigned' : ownerFilter),
+    nextStep: document.querySelector('#field-next-step').value.trim(),
+    dueDate: document.querySelector('#field-due-date').value,
+    renewalDate: document.querySelector('#field-renewal-date').value,
+    createdAt: existing?.createdAt || localDateValue(new Date())
+  };
+  if (existing) state.contacts = state.contacts.map((item) => item.id === id ? contact : item);
+  else state.contacts.unshift(contact);
+  addActivity(contact, !existing);
+  dialog.close();
+  const saved = await persist();
+  render();
+  if (saved) showToast(existing ? 'Client updated' : 'Client added');
+}
 
-  if (!filtered.length) {
-    elements.callsList.innerHTML = '<div class="empty-state">No call history recorded yet.</div>';
+async function deleteRecord(id) {
+  const contact = state.contacts.find((record) => record.id === id);
+  if (!contact || !window.confirm(`Delete ${contact.name} from your client book?`)) return;
+  state.contacts = state.contacts.filter((record) => record.id !== id);
+  state.activities = state.activities.filter((item) => item.contactId !== id);
+  const saved = await persist();
+  render();
+  if (saved) showToast('Client deleted');
+}
+
+function exportContacts() {
+  const contacts = visibleContacts();
+  if (!contacts.length) {
+    showToast('There are no contacts to export yet');
     return;
   }
-
-  elements.callsList.innerHTML = filtered
-    .map(
-      (call) => `
-        <div class="call-row">
-          <div><strong>${getClientName(call.clientId)}</strong></div>
-          <div>${call.callType}</div>
-          <div>${call.callDate}</div>
-          <div>${call.outcome}</div>
-          <div>${call.nextFollowUp || '—'}</div>
-        </div>
-      `
-    )
-    .join('');
+  const columns = ['clientCode', 'name', 'company', 'email', 'phone', 'clientType', 'services', 'stage', 'source', 'callStatus', 'portfolioValue', 'value', 'owner', 'nextStep', 'dueDate', 'renewalDate'];
+  const quote = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+  const csv = [columns.join(','), ...contacts.map((contact) => columns.map((column) => quote(Array.isArray(contact[column]) ? contact[column].join(', ') : contact[column])).join(','))].join('\r\n');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  link.download = ownerFilter === 'all' ? 'AnGH-all-advisors.csv' : `AnGH-${ownerFilter.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.csv`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+  showToast('Contacts exported as CSV');
 }
 
-function renderRelations() {
-  if (!elements.relationsList) return;
-
-  const query = elements.globalSearch.value.trim().toLowerCase();
-  const filtered = state.relations.filter((relation) => {
-    if (!query) return true;
-    const haystack = [
-      getClientName(relation.clientId),
-      relation.relationType,
-      relation.status,
-      relation.notes
-    ].join(' ').toLowerCase();
-    return haystack.includes(query);
-  });
-
-  if (!filtered.length) {
-    elements.relationsList.innerHTML = '<div class="empty-state">No relationship records found.</div>';
+function openCustomExport() {
+  if (!window.crmStorage?.exportCustom) {
+    showToast('Custom Excel and CSV export is available in the desktop app');
     return;
   }
-
-  elements.relationsList.innerHTML = filtered
-    .map(
-      (relation) => `
-        <article class="relation-card">
-          <div class="relation-header">
-            <div>
-              <strong>${getClientName(relation.clientId)}</strong><br />
-              <small>${relation.relationType}</small>
-            </div>
-            <span class="badge ${relation.status.toLowerCase().replace(/\s+/g, '-')}">${relation.status}</span>
-          </div>
-          <p>${relation.notes || 'No notes'}</p>
-        </article>
-      `
-    )
-    .join('');
+  const owners = [...new Set(state.contacts.map((contact) => contact.owner || 'Unassigned'))].sort((a, b) => a.localeCompare(b));
+  const ownerSelect = document.querySelector('#export-owner');
+  ownerSelect.replaceChildren(new Option('All advisors', 'all'));
+  owners.forEach((owner) => ownerSelect.add(new Option(owner, owner)));
+  ownerSelect.value = ownerFilter !== 'all' && owners.includes(ownerFilter) ? ownerFilter : 'all';
+  document.querySelector('#export-columns').innerHTML = exportColumnDefinitions.map(({ key, header }) =>
+    `<label class="export-column-option"><input type="checkbox" name="export-column" value="${escapeHtml(key)}" checked /><span>${escapeHtml(header)}</span></label>`
+  ).join('');
+  document.querySelector('.sidebar-more').open = false;
+  customExportDialog.showModal();
 }
 
-function renderBackups() {
-  if (!elements.backupList) return;
-
-  if (!state.backups.length) {
-    elements.backupList.innerHTML = '<div class="empty-state">No backup snapshots saved yet.</div>';
+async function submitCustomExport(event) {
+  event.preventDefault();
+  const columns = [...document.querySelectorAll('[name="export-column"]:checked')].map((input) => input.value);
+  if (columns.length === 0) {
+    showToast('Select at least one column to export');
     return;
   }
-
-  elements.backupList.innerHTML = state.backups
-    .slice()
-    .reverse()
-    .map(
-      (backup) => `
-        <div class="backup-entry">
-          <div>
-            <strong>${backup.label || 'Backup export'}</strong><br />
-            <small>${new Date(backup.exportedAt).toLocaleString()}</small>
-          </div>
-          <button class="secondary-btn" data-download="${backup.id}">Download</button>
-        </div>
-      `
-    )
-    .join('');
-
-  elements.backupList.querySelectorAll('[data-download]').forEach((button) => {
-    button.addEventListener('click', async () => {
-      const backup = state.backups.find((item) => item.id === button.dataset.download);
-      if (!backup || !backupPassword) return;
-
-      const payload = getBackupPayload(backup.exportedAt);
-
-      const encryptedPayload = await encryptBackup(payload, backupPassword);
-      const blob = new Blob([JSON.stringify(encryptedPayload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement('a');
-      anchor.href = url;
-      anchor.download = `client-crm-backup-${new Date(backup.exportedAt).toISOString().slice(0, 10)}.json`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+  try {
+    const result = await window.crmStorage.exportCustom({
+      columns,
+      owner: document.querySelector('#export-owner').value,
+      stage: document.querySelector('#export-stage').value
     });
-  });
-}
-
-function renderSelectOptions() {
-  const clientOptions = state.clients
-    .map((client) => `<option value="${client.id}">${client.name}</option>`)
-    .join('');
-
-  document.querySelector('#callClientSelect').innerHTML = clientOptions || '<option value="">No clients available</option>';
-  document.querySelector('#relationClientSelect').innerHTML = clientOptions || '<option value="">No clients available</option>';
-}
-
-function renderAll() {
-  updateCounts();
-  renderClients();
-  renderDailyTasks();
-  renderCalls();
-  if (elements.relationsList) renderRelations();
-  if (elements.backupList) renderBackups();
-  renderSelectOptions();
-}
-
-function openModal(modalId) {
-  const modal = modals[modalId];
-  if (!modal) return;
-  modal.classList.remove('hidden');
-  modal.setAttribute('aria-hidden', 'false');
-}
-
-function closeModal(modalId) {
-  const modal = modals[modalId];
-  if (!modal) return;
-  modal.classList.add('hidden');
-  modal.setAttribute('aria-hidden', 'true');
-}
-
-function handleClientSubmit(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const formData = new FormData(form);
-  const client = {
-    id: `c${crypto.randomUUID().slice(0, 8)}`,
-    name: formData.get('name').toString().trim(),
-    company: formData.get('company').toString().trim(),
-    phone: formData.get('phone').toString().trim(),
-    email: formData.get('email').toString().trim(),
-    clientCode: formData.get('clientCode').toString().trim(),
-    address: formData.get('address').toString().trim(),
-    relationType: formData.get('relationType').toString(),
-    status: formData.get('status').toString(),
-    notes: formData.get('notes').toString().trim()
-  };
-
-  if (!client.name) return;
-
-  state.clients.push(client);
-  state.relations.push({
-    id: `r${crypto.randomUUID().slice(0, 8)}`,
-    clientId: client.id,
-    relationType: client.relationType,
-    status: 'Developing',
-    notes: client.notes || 'New relationship added.'
-  });
-
-  saveState();
-  renderAll();
-  form.reset();
-  closeModal('clientModal');
-}
-
-function handleEditClientSubmit(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const formData = new FormData(form);
-  const clientId = formData.get('id').toString();
-  const client = state.clients.find((c) => c.id === clientId);
-
-  if (!client) return;
-
-  client.name = formData.get('name').toString().trim();
-  client.company = formData.get('company').toString().trim();
-  client.phone = formData.get('phone').toString().trim();
-  client.email = formData.get('email').toString().trim();
-  client.clientCode = formData.get('clientCode').toString().trim();
-  client.address = formData.get('address').toString().trim();
-  client.relationType = formData.get('relationType').toString();
-  client.status = formData.get('status').toString();
-  client.notes = formData.get('notes').toString().trim();
-
-  saveState();
-  renderAll();
-  renderClientDetail(clientId);
-  form.reset();
-  closeModal('editClientModal');
-}
-
-function handleDeleteClient(clientId) {
-  const client = state.clients.find((item) => item.id === clientId);
-  if (!client) return;
-
-  const confirmed = window.confirm(`Delete ${client.name} and all of their calling data?`);
-  if (!confirmed) return;
-
-  state.clients = state.clients.filter((item) => item.id !== clientId);
-  state.calls = state.calls.filter((call) => call.clientId !== clientId);
-  state.tasks = state.tasks.filter((task) => task.clientId !== clientId);
-  state.relations = state.relations.filter((relation) => relation.clientId !== clientId);
-  selectedClientId = state.clients[0]?.id || null;
-
-  saveState();
-  renderAll();
-  renderClientDetail(selectedClientId);
-}
-
-function handleCallSubmit(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const formData = new FormData(form);
-  const call = {
-    id: `l${crypto.randomUUID().slice(0, 8)}`,
-    clientId: formData.get('clientId').toString(),
-    callType: formData.get('callType').toString(),
-    callDate: formData.get('callDate').toString(),
-    outcome: formData.get('outcome').toString().trim(),
-    nextFollowUp: formData.get('nextFollowUp').toString(),
-    notes: formData.get('notes').toString().trim()
-  };
-
-  if (!call.clientId || !call.outcome || !call.callDate) return;
-
-  state.calls.push(call);
-  saveState();
-  renderAll();
-  if (selectedClientId) {
-    renderClientDetail(selectedClientId);
-  }
-  form.reset();
-  closeModal('callModal');
-}
-
-function handleRelationSubmit(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const formData = new FormData(form);
-  const relation = {
-    id: `r${crypto.randomUUID().slice(0, 8)}`,
-    clientId: formData.get('clientId').toString(),
-    relationType: formData.get('relationType').toString(),
-    status: formData.get('status').toString(),
-    notes: formData.get('notes').toString().trim()
-  };
-
-  if (!relation.clientId) return;
-
-  state.relations.push(relation);
-  saveState();
-  renderAll();
-  form.reset();
-  closeModal('relationModal');
-}
-
-async function createBackup() {
-  if (!backupPassword) return;
-
-  const label = `Manual backup ${new Date().toLocaleString()}`;
-  const backupRecord = {
-    id: `b${crypto.randomUUID().slice(0, 8)}`,
-    exportedAt: new Date().toISOString(),
-    label
-  };
-
-  state.backups.push(backupRecord);
-  saveState();
-  renderAll();
-
-  const payload = getBackupPayload(backupRecord.exportedAt);
-
-  const encryptedPayload = await encryptBackup(payload, backupPassword);
-  const blob = new Blob([JSON.stringify(encryptedPayload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = `client-crm-backup-${new Date().toISOString().slice(0, 10)}.json`;
-  anchor.click();
-  URL.revokeObjectURL(url);
-}
-
-function restoreBackup(file) {
-  const reader = new FileReader();
-  reader.onload = async function () {
-    try {
-      const encryptedBackup = JSON.parse(String(reader.result));
-      const password = window.prompt('Enter the backup password to restore this file:');
-      if (!password) return;
-
-      const parsed = await decryptBackup(encryptedBackup, password);
-      if (!parsed || !Array.isArray(parsed.clients)) {
-        throw new Error('Invalid backup structure');
-      }
-
-      state.clients = parsed.clients || [];
-      state.calls = parsed.calls || [];
-      state.relations = parsed.relations || [];
-      state.tasks = resetDailyTasks(Array.isArray(parsed.tasks) ? parsed.tasks : []);
-      state.backups.push({
-        id: `b${crypto.randomUUID().slice(0, 8)}`,
-        exportedAt: new Date().toISOString(),
-        label: `Restore ${file.name}`
-      });
-
-      saveState();
-      renderAll();
-      alert('Backup restored successfully.');
-    } catch (error) {
-      console.error(error);
-      alert('Could not restore the selected file. Check the backup password and choose a valid encrypted CRM backup.');
-    }
-  };
-  reader.readAsText(file);
-}
-
-function setupTabs() {
-  document.querySelectorAll('.tab-btn').forEach((button) => {
-    button.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach((tab) => tab.classList.remove('active'));
-      document.querySelectorAll('.view').forEach((view) => view.classList.remove('active'));
-      button.classList.add('active');
-      document.getElementById(button.dataset.view).classList.add('active');
-    });
-  });
-}
-
-function setupModalControls() {
-  document.querySelectorAll('[data-open-modal]').forEach((button) => {
-    button.addEventListener('click', () => {
-      const targetModal = button.dataset.openModal;
-      const callClientId = button.dataset.callClient;
-      const editClientId = button.dataset.editClient;
-      const taskClientId = button.dataset.taskClient;
-
-
-
-      if (targetModal === 'editClientModal' && editClientId) {
-        const client = state.clients.find((c) => c.id === editClientId);
-        if (client) {
-          document.querySelector('#editClientId').value = client.id;
-          document.querySelector('#editClientForm input[name="name"]').value = client.name;
-          document.querySelector('#editClientForm input[name="company"]').value = client.company || '';
-          document.querySelector('#editClientForm input[name="phone"]').value = client.phone || '';
-          document.querySelector('#editClientForm input[name="email"]').value = client.email || '';
-          document.querySelector('#editClientForm input[name="clientCode"]').value = client.clientCode || '';
-          document.querySelector('#editClientForm input[name="address"]').value = client.address || '';
-          document.querySelector('#editClientForm select[name="relationType"]').value = client.relationType;
-          document.querySelector('#editClientForm select[name="status"]').value = client.status;
-          document.querySelector('#editClientForm textarea[name="notes"]').value = client.notes || '';
-        }
-      }
-
-      if (targetModal === 'callModal') {
-        const clientIdToSelect = callClientId || selectedClientId;
-        const callSelect = document.querySelector('#callClientSelect');
-        if (callSelect && clientIdToSelect) {
-          callSelect.value = clientIdToSelect;
-        }
-
-        const callDateInput = document.querySelector('#callForm input[name="callDate"]');
-        if (callDateInput) {
-          callDateInput.value = getTodayDateValue();
-        }
-      }
-
-      if (targetModal === 'taskModal' && (taskClientId || button.dataset.addTaskSelected)) {
-        const taskClientInput = document.querySelector('#taskForm input[name="clientName"]');
-        if (taskClientInput) {
-          taskClientInput.value = '';
-        }
-      }
-
-      openModal(targetModal);
-    });
-  });
-
-  document.querySelectorAll('[data-close-modal]').forEach((button) => {
-    button.addEventListener('click', () => closeModal(button.dataset.closeModal));
-  });
-
-  document.querySelectorAll('.modal').forEach((modal) => {
-    modal.addEventListener('click', (event) => {
-      if (event.target === modal) {
-        modal.classList.add('hidden');
-      }
-    });
-  });
-}
-
-function setupEventHandlers() {
-  setupTabs();
-  setupModalControls();
-
-  const savedTheme = localStorage.getItem(THEME_STORAGE_KEY) || 'light';
-  applyTheme(savedTheme);
-
-  if (elements.actionBtn && elements.actionMenu) {
-    elements.actionBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      elements.actionMenu.classList.toggle('hidden');
-    });
-
-    document.addEventListener('click', (event) => {
-      if (!event.target.closest('.action-menu-wrap')) {
-        elements.actionMenu.classList.add('hidden');
-      }
-    });
-  }
-
-  if (elements.themeToggleBtn) {
-    elements.themeToggleBtn.addEventListener('click', () => {
-      const currentTheme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-      applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
-      if (elements.actionMenu) elements.actionMenu.classList.add('hidden');
-    });
-  }
-
-  elements.clientsList.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-client-detail]');
-    if (!button) return;
-
-    selectedClientId = button.dataset.clientDetail;
-    renderClients();
-    elements.clientsList.querySelectorAll('[data-client-detail]').forEach((card) => {
-      if (card.dataset.clientDetail !== selectedClientId) {
-        card.classList.add('hidden');
-      }
-    });
-    renderDailyTasks();
-    renderClientDetail(selectedClientId);
-    renderCalls();
-    elements.globalSearch.value = '';
-    elements.clientsList.innerHTML = '';
-    elements.clientsList.classList.add('hidden');
-    document.querySelector('.layout').classList.add('client-results-collapsed');
-  });
-
-  elements.clientDetailsContainer.addEventListener('click', (event) => {
-    const deleteButton = event.target.closest('[data-delete-client]');
-    if (deleteButton) {
-      handleDeleteClient(deleteButton.dataset.deleteClient);
+    if (result.canceled) return;
+    customExportDialog.close();
+    if (result.count === 0) {
+      showToast('No clients match those export filters');
       return;
     }
+    showToast(`Exported ${result.count} clients to Excel and CSV`);
+  } catch (error) {
+    console.error('Could not export custom client data:', error);
+    showToast('Could not export client data. Check folder access and try again.');
+  }
+}
 
-    const button = event.target.closest('[data-open-modal]');
-    if (!button) return;
-
-    const targetModal = button.dataset.openModal;
-    if (targetModal === 'taskModal') {
-      const taskClientInput = document.querySelector('#taskForm input[name="clientName"]');
-      if (taskClientInput) taskClientInput.value = '';
-    }
-
-    openModal(targetModal);
-  });
-
-  document.querySelector('#clientForm').addEventListener('submit', handleClientSubmit);
-  document.querySelector('#editClientForm').addEventListener('submit', handleEditClientSubmit);
-  document.querySelector('#editClientForm').addEventListener('click', (event) => {
-    const deleteButton = event.target.closest('[data-delete-client]');
-    if (!deleteButton) return;
-
+document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
+document.querySelector('#global-search').addEventListener('input', (event) => {
+  searchQuery = event.target.value;
+  if (searchQuery && activeView !== 'contacts') setView('contacts');
+  else if (activeView === 'contacts') renderContacts();
+});
+document.querySelector('#export-button').addEventListener('click', exportContacts);
+document.querySelector('#custom-export-button').addEventListener('click', openCustomExport);
+document.querySelector('#custom-export-close').addEventListener('click', () => customExportDialog.close());
+document.querySelector('#custom-export-cancel').addEventListener('click', () => customExportDialog.close());
+customExportForm.addEventListener('submit', submitCustomExport);
+document.querySelector('#export-select-all').addEventListener('click', () => {
+  document.querySelectorAll('[name="export-column"]').forEach((input) => { input.checked = true; });
+});
+document.querySelector('#export-select-none').addEventListener('click', () => {
+  document.querySelectorAll('[name="export-column"]').forEach((input) => { input.checked = false; });
+});
+const schemeToggle = document.querySelector('#scheme-toggle');
+const schemeToggleLabel = document.querySelector('#scheme-toggle-label');
+const savedScheme = localStorage.getItem('angh-color-scheme');
+document.documentElement.dataset.theme = savedScheme === 'dark' ? 'dark' : 'light';
+schemeToggle.setAttribute('aria-pressed', String(savedScheme === 'dark'));
+schemeToggleLabel.textContent = savedScheme === 'dark' ? 'Use light scheme' : 'Use dark scheme';
+schemeToggle.addEventListener('click', () => {
+  const isDark = document.documentElement.dataset.theme !== 'dark';
+  const scheme = isDark ? 'dark' : 'light';
+  document.documentElement.dataset.theme = scheme;
+  localStorage.setItem('angh-color-scheme', scheme);
+  schemeToggle.setAttribute('aria-pressed', String(isDark));
+  schemeToggleLabel.textContent = isDark ? 'Use light scheme' : 'Use dark scheme';
+});
+document.querySelector('#dialog-close').addEventListener('click', () => dialog.close());
+document.querySelector('#cancel-record').addEventListener('click', () => dialog.close());
+recordForm.addEventListener('submit', saveRecord);
+viewRoot.addEventListener('click', (event) => {
+  const viewLink = event.target.closest('[data-view-link]');
+  if (viewLink) return setView(viewLink.dataset.viewLink);
+  const filter = event.target.closest('[data-filter]');
+  if (filter) {
+    contactFilter = filter.dataset.filter;
+    return renderContacts();
+  }
+  const action = event.target.closest('[data-action]');
+  if (!action) return;
+  if (action.dataset.action === 'add') openRecord();
+  if (action.dataset.action === 'edit') openRecord(state.contacts.find((contact) => contact.id === action.dataset.id));
+  if (action.dataset.action === 'delete') deleteRecord(action.dataset.id);
+  if (action.dataset.action === 'log-activity') openActivity(action.dataset.id);
+  if (action.dataset.action === 'log-call') openActivity(action.dataset.id, 'Call');
+  if (action.dataset.action === 'complete-followup') completeFollowup(action.dataset.id);
+  if (action.dataset.action === 'snooze-followup') snoozeFollowup(action.dataset.id);
+});
+document.querySelector('#activity-close').addEventListener('click', () => activityDialog.close());
+document.querySelector('#activity-cancel').addEventListener('click', () => activityDialog.close());
+activityForm.addEventListener('submit', saveActivity);
+document.querySelector('#activity-type').addEventListener('change', updateCallFields);
+document.querySelector('#activity-outcome').addEventListener('change', updateCallFields);
+document.addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
-    const clientId = document.querySelector('#editClientId').value;
-    closeModal('editClientModal');
-    handleDeleteClient(clientId);
-  });
-  document.querySelector('#callForm').addEventListener('submit', handleCallSubmit);
-  document.querySelector('#taskForm').addEventListener('submit', (event) => {
-    DailyTasks.handleSubmit(event, {
-      state,
-      saveState,
-      renderAll,
-      renderClientDetail,
-      closeModal,
-      getTodayDateValue
-    });
-  });
-  document.querySelector('#relationForm').addEventListener('submit', handleRelationSubmit);
-  document.querySelector('#passwordForm').addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const password = new FormData(form).get('password').toString();
-    const error = document.querySelector('#passwordError');
-
-    if (form.dataset.mode === 'setup') {
-      const confirmation = new FormData(form).get('confirmPassword').toString();
-      if (password !== confirmation) {
-        error.textContent = 'Passwords do not match.';
-        error.classList.remove('hidden');
-        return;
-      }
-
-      localStorage.setItem(BACKUP_PASSWORD_KEY, JSON.stringify(await createPasswordRecord(password)));
-      backupPassword = password;
-      sessionStorage.setItem(BACKUP_SESSION_KEY, password);
-      await saveAutomaticBackup();
-      form.reset();
-      closeModal('passwordModal');
-      return;
-    }
-
-    const passwordRecord = JSON.parse(localStorage.getItem(BACKUP_PASSWORD_KEY));
-    if (!(await passwordMatches(password, passwordRecord))) {
-      error.textContent = 'Incorrect backup password.';
-      error.classList.remove('hidden');
-      return;
-    }
-
-    backupPassword = password;
-    sessionStorage.setItem(BACKUP_SESSION_KEY, password);
-    await saveAutomaticBackup();
-    form.reset();
-    closeModal('passwordModal');
-  });
-  elements.globalSearch.addEventListener('input', renderAll);
-
-  if (elements.backupBtn) {
-    elements.backupBtn.addEventListener('click', () => {
-      createBackup();
-      if (elements.actionMenu) elements.actionMenu.classList.add('hidden');
-    });
+    document.querySelector('#global-search').focus();
   }
+});
 
-  if (elements.restoreInput) {
-    elements.restoreInput.addEventListener('change', (event) => {
-      const [file] = event.target.files;
-      if (file) {
-        restoreBackup(file);
-        event.target.value = '';
-        if (elements.actionMenu) elements.actionMenu.classList.add('hidden');
-      }
-    });
-  }
-}
-
-renderAll();
-setupEventHandlers();
-initializeBackupSecurity();
-
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./service-worker.js').catch((error) => {
-      console.warn('Service worker registration failed:', error);
-    });
-  });
-}
+loadAppVersion();
+initialize();
