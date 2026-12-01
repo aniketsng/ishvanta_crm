@@ -3,9 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#d9f0ff" />
+    <meta name="theme-color" content="#f1f7f4" />
     <title>AnGH</title>
-    <link rel="stylesheet" href="./styles.css?v=31" />
+    <link rel="stylesheet" href="./styles.css?v=50" />
   </head>
   <body>
     <div class="app-shell">
@@ -14,7 +14,10 @@
           <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
           <span>AnGH CRM</span>
         </a>
-        <label class="search-box"><span aria-hidden="true">⌕</span><input id="global-search" type="search" placeholder="Search clients..." aria-label="Search clients by name, code, company, email, or phone" /><kbd>⌘ K</kbd></label>
+        <div class="sidebar-search-row">
+          <label class="search-box"><span aria-hidden="true">⌕</span><input id="global-search" type="search" placeholder="Search clients..." aria-label="Search clients by name, code, company, email, or phone" /><kbd>⌘ K</kbd></label>
+          <button class="button button-primary mobile-add-client" id="mobile-add-client" type="button" aria-label="Add client"><span class="mobile-add-icon" aria-hidden="true">+</span><span>Add</span></button>
+        </div>
         <div class="workspace-label">WORKSPACE</div>
         <nav class="main-nav" aria-label="Main navigation">
           <button class="nav-item active" data-view="overview"><span class="nav-icon">◫</span>Overview</button>
@@ -29,6 +32,8 @@
             <div class="sidebar-more-menu">
               <button class="more-menu-item" id="custom-export-button" type="button"><span aria-hidden="true">▤</span> Custom export (Excel + CSV)</button>
               <button class="more-menu-item" id="export-button" type="button"><span aria-hidden="true">⇩</span> Export clients (CSV)</button>
+              <button class="more-menu-item" id="drive-settings-button" type="button"><span aria-hidden="true">☁</span><span id="drive-settings-label">Connect Google Drive</span></button>
+              <div class="more-save-note" id="drive-connection-status">Drive backup is off.</div>
               <div class="more-save-note">Desktop: autosaved to Excel. Browser preview: saved locally.</div>
               <button class="more-menu-item" id="scheme-toggle" type="button" aria-pressed="false"><span aria-hidden="true">◐</span><span id="scheme-toggle-label">Use dark scheme</span></button>
               <div class="more-version">Current version <strong id="more-version">Checking...</strong></div>
@@ -68,6 +73,15 @@
         <div class="dialog-footer"><button type="button" class="button button-quiet" id="cancel-record">Cancel</button><button type="submit" class="button button-primary">Save client <span>↗</span></button></div>
       </form>
     </dialog>
+    <dialog id="drive-dialog" class="record-dialog drive-dialog">
+      <form id="drive-form" method="dialog">
+        <div class="dialog-heading"><div><p class="eyebrow">CLOUD BACKUP</p><h2>Automatic Google Drive backup</h2></div><button type="button" class="dialog-close" id="drive-close" aria-label="Close">×</button></div>
+        <p class="export-description">After you connect, AnGH will update <strong>Goodwork CRM.xlsx</strong> in your Google Drive whenever the local workbook is saved. Your local Excel file remains the primary copy.</p>
+        <label class="form-field drive-client-field"><span>Google OAuth client ID (Desktop app)</span><input id="drive-client-id" type="text" autocomplete="off" spellcheck="false" placeholder="000000000000-...apps.googleusercontent.com" required /></label>
+        <p class="drive-privacy-note">The workbook contains client information and will be uploaded to the Google account you choose. AnGH requests access only to files it creates. Your refresh token is encrypted using this computer’s secure credential storage.</p>
+        <div class="dialog-footer drive-dialog-footer"><button type="button" class="button button-quiet" id="drive-disconnect" hidden>Disconnect</button><button type="button" class="button button-quiet" id="drive-backup-now" hidden>Back up now</button><button type="button" class="button button-quiet" id="drive-cancel">Cancel</button><button type="submit" class="button button-primary" id="drive-connect">Connect &amp; enable <span>↗</span></button></div>
+      </form>
+    </dialog>
     <dialog id="custom-export-dialog" class="record-dialog custom-export-dialog">
       <form id="custom-export-form" method="dialog">
         <div class="dialog-heading"><div><p class="eyebrow">CUSTOM DATA EXPORT</p><h2>Export client data</h2></div><button type="button" class="dialog-close" id="custom-export-close" aria-label="Close">×</button></div>
@@ -99,6 +113,6 @@
       </form>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=7"></script>
+    <script src="./app.js?v=8"></script>
   </body>
 </html>

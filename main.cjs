@@ -1,6 +1,7 @@
-const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } = require('electron');
 const path = require('node:path');
 const { RecordsStore } = require('./records-store.cjs');
+const { GoogleDriveBackup } = require('./google-drive.cjs');
 
 const portableDirectory = process.env.PORTABLE_EXECUTABLE_DIR;
 const dataDirectory = portableDirectory
@@ -9,11 +10,22 @@ const dataDirectory = portableDirectory
     ? path.join(process.env.LOCALAPPDATA, 'Goodwork CRM', 'CRM Data')
     : path.join(app.getPath('appData'), 'goodwork-crm', 'CRM Data');
 const recordsStore = new RecordsStore(dataDirectory);
+const driveBackup = new GoogleDriveBackup(dataDirectory, { safeStorage, shell });
 
 app.setPath('userData', dataDirectory);
 
 ipcMain.handle('crm:load', () => recordsStore.load());
-ipcMain.handle('crm:save', (_event, records) => recordsStore.save(records));
+ipcMain.handle('crm:save', async (_event, records) => {
+  await recordsStore.save(records);
+  try {
+    const status = await driveBackup.getStatus();
+    if (!status.connected) return { driveBackup: 'not-connected' };
+    await driveBackup.backupWorkbook();
+    return { driveBackup: 'saved' };
+  } catch (error) {
+    return { driveBackup: 'failed', driveError: error.message };
+  }
+});
 ipcMain.handle('crm:export-custom', async (event, options) => {
   const parent = BrowserWindow.fromWebContents(event.sender);
   const dialogOptions = {
@@ -27,6 +39,10 @@ ipcMain.handle('crm:export-custom', async (event, options) => {
   return { canceled: false, ...await recordsStore.exportCustom(result.filePaths[0], options) };
 });
 ipcMain.handle('crm:version', () => app.getVersion());
+ipcMain.handle('crm:drive-status', () => driveBackup.getStatus());
+ipcMain.handle('crm:drive-connect', (_event, clientId) => driveBackup.connect(clientId));
+ipcMain.handle('crm:drive-backup', () => driveBackup.backupWorkbook());
+ipcMain.handle('crm:drive-disconnect', () => driveBackup.disconnect());
 
 function createWindow() {
   const window = new BrowserWindow({

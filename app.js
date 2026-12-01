@@ -21,6 +21,7 @@ let contactFilter = 'All contacts';
 let searchQuery = '';
 let ownerFilter = 'all';
 let toastTimer;
+let driveConnected = false;
 
 const viewRoot = document.querySelector('#view-root');
 const dialog = document.querySelector('#record-dialog');
@@ -146,19 +147,131 @@ async function persist() {
   saveStatus.textContent = 'Saving changes...';
   try {
     if (window.crmStorage) {
-      await window.crmStorage.save(records);
-      saveStatus.textContent = 'Saved to Excel';
+      const result = await window.crmStorage.save(records);
+      if (result?.driveBackup === 'saved') {
+        saveStatus.textContent = 'Saved to Excel and Google Drive';
+        refreshDriveStatus();
+      } else if (result?.driveBackup === 'failed') {
+        saveStatus.classList.add('save-error');
+        saveStatus.textContent = 'Saved to Excel · Google Drive backup failed';
+        showToast(`Saved locally, but Google Drive backup failed: ${result.driveError}`);
+        return { saved: true, driveBackupFailed: true };
+      } else {
+        saveStatus.textContent = 'Saved to Excel';
+      }
     } else {
       localStorage.setItem('goodwork-crm-records', JSON.stringify(records));
       saveStatus.textContent = 'Saved in this browser';
     }
-    return true;
+    return { saved: true, driveBackupFailed: false };
   } catch (error) {
     console.error('Could not save CRM records:', error);
     saveStatus.classList.add('save-error');
     saveStatus.textContent = 'Save failed — check storage access';
     showToast('Could not save changes. Check that the workbook is accessible and try again.');
-    return false;
+    return { saved: false, driveBackupFailed: false };
+  }
+}
+
+function updateDriveStatus(status) {
+  const label = document.querySelector('#drive-settings-label');
+  const connectionStatus = document.querySelector('#drive-connection-status');
+  if (!label || !connectionStatus) return;
+  driveConnected = status.connected;
+  document.querySelector('#drive-backup-now').hidden = !status.connected;
+  document.querySelector('#drive-disconnect').hidden = !status.connected;
+  document.querySelector('#drive-connect').textContent = status.connected
+    ? 'Reconnect Google Drive'
+    : 'Connect & enable';
+  if (status.connected) {
+    label.textContent = 'Google Drive settings';
+    const lastBackup = status.lastBackupAt
+      ? `Last backup ${new Date(status.lastBackupAt).toLocaleString()}`
+      : 'Waiting for first backup';
+    connectionStatus.textContent = `Connected · ${lastBackup}`;
+  } else {
+    label.textContent = 'Connect Google Drive';
+    connectionStatus.textContent = status.configured ? 'Configured, but not connected.' : 'Drive backup is off.';
+  }
+}
+
+async function refreshDriveStatus() {
+  if (!window.crmStorage?.getDriveStatus) return;
+  try {
+    updateDriveStatus(await window.crmStorage.getDriveStatus());
+  } catch (error) {
+    console.error('Could not read Google Drive backup status:', error);
+    document.querySelector('#drive-connection-status').textContent = 'Google Drive status unavailable.';
+  }
+}
+
+async function openDriveSettings() {
+  if (!window.crmStorage?.getDriveStatus) {
+    showToast('Google Drive backup is available in the desktop app.');
+    return;
+  }
+  try {
+    const status = await window.crmStorage.getDriveStatus();
+    updateDriveStatus(status);
+    document.querySelector('#drive-client-id').value = status.clientId || '';
+    document.querySelector('#drive-backup-now').hidden = !status.connected;
+    document.querySelector('#drive-disconnect').hidden = !status.connected;
+    document.querySelector('.sidebar-more').open = false;
+    document.querySelector('#drive-dialog').showModal();
+  } catch (error) {
+    console.error('Could not open Google Drive settings:', error);
+    showToast(`Could not load Google Drive settings: ${error.message}`);
+  }
+}
+
+async function connectGoogleDrive(event) {
+  event.preventDefault();
+  const connectButton = document.querySelector('#drive-connect');
+  connectButton.disabled = true;
+  connectButton.textContent = 'Waiting for Google sign-in...';
+  try {
+    const status = await window.crmStorage.connectDrive(document.querySelector('#drive-client-id').value);
+    updateDriveStatus(status);
+    document.querySelector('#drive-dialog').close();
+    showToast('Google Drive connected. Your workbook backup is up to date.');
+  } catch (error) {
+    console.error('Could not connect Google Drive:', error);
+    await refreshDriveStatus();
+    showToast(`Could not connect Google Drive: ${error.message}`);
+  } finally {
+    connectButton.disabled = false;
+    connectButton.textContent = driveConnected ? 'Reconnect Google Drive' : 'Connect & enable';
+  }
+}
+
+async function backupToGoogleDrive() {
+  const button = document.querySelector('#drive-backup-now');
+  button.disabled = true;
+  button.textContent = 'Backing up...';
+  try {
+    const status = await window.crmStorage.backupDrive();
+    updateDriveStatus(status);
+    showToast('Google Drive backup complete.');
+  } catch (error) {
+    console.error('Could not back up to Google Drive:', error);
+    showToast(`Google Drive backup failed: ${error.message}`);
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Back up now';
+  }
+}
+
+async function disconnectGoogleDrive() {
+  if (!window.confirm('Disconnect Google Drive backup? The existing workbook in Drive will not be deleted.')) return;
+  try {
+    updateDriveStatus(await window.crmStorage.disconnectDrive());
+    document.querySelector('#drive-backup-now').hidden = true;
+    document.querySelector('#drive-disconnect').hidden = true;
+    document.querySelector('#drive-connect').textContent = 'Connect & enable';
+    showToast('Google Drive disconnected. The existing Drive copy was not deleted.');
+  } catch (error) {
+    console.error('Could not disconnect Google Drive:', error);
+    showToast(`Could not disconnect Google Drive: ${error.message}`);
   }
 }
 
@@ -183,6 +296,7 @@ async function initialize() {
     saveStatus.textContent = 'Could not load saved records';
     showToast('Could not load saved records. Check your workbook and try again.');
   }
+  refreshDriveStatus();
   render();
 }
 
@@ -446,7 +560,7 @@ async function saveActivity(event) {
   activityDialog.close();
   const saved = await persist();
   render();
-  if (saved) showToast(`${type} logged for ${contact.name}`);
+  if (saved.saved && !saved.driveBackupFailed) showToast(`${type} logged for ${contact.name}`);
 }
 
 async function completeFollowup(id) {
@@ -462,7 +576,7 @@ async function completeFollowup(id) {
   contact.nextStep = '';
   const saved = await persist();
   render();
-  if (saved) showToast(`Follow-up completed for ${contact.name}`);
+  if (saved.saved && !saved.driveBackupFailed) showToast(`Follow-up completed for ${contact.name}`);
 }
 
 async function snoozeFollowup(id) {
@@ -477,7 +591,7 @@ async function snoozeFollowup(id) {
   });
   const saved = await persist();
   render();
-  if (saved) showToast(`${contact.name} moved to tomorrow`);
+  if (saved.saved && !saved.driveBackupFailed) showToast(`${contact.name} moved to tomorrow`);
 }
 
 function addActivity(contact, isNew) {
@@ -520,7 +634,7 @@ async function saveRecord(event) {
   dialog.close();
   const saved = await persist();
   render();
-  if (saved) showToast(existing ? 'Client updated' : 'Client added');
+  if (saved.saved && !saved.driveBackupFailed) showToast(existing ? 'Client updated' : 'Client added');
 }
 
 async function deleteRecord(id) {
@@ -530,7 +644,7 @@ async function deleteRecord(id) {
   state.activities = state.activities.filter((item) => item.contactId !== id);
   const saved = await persist();
   render();
-  if (saved) showToast('Client deleted');
+  if (saved.saved && !saved.driveBackupFailed) showToast('Client deleted');
 }
 
 function exportContacts() {
@@ -594,6 +708,7 @@ async function submitCustomExport(event) {
 }
 
 document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
+document.querySelector('#mobile-add-client').addEventListener('click', () => openRecord());
 document.querySelector('#global-search').addEventListener('input', (event) => {
   searchQuery = event.target.value;
   if (searchQuery && activeView !== 'contacts') setView('contacts');
@@ -601,6 +716,12 @@ document.querySelector('#global-search').addEventListener('input', (event) => {
 });
 document.querySelector('#export-button').addEventListener('click', exportContacts);
 document.querySelector('#custom-export-button').addEventListener('click', openCustomExport);
+document.querySelector('#drive-settings-button').addEventListener('click', openDriveSettings);
+document.querySelector('#drive-close').addEventListener('click', () => document.querySelector('#drive-dialog').close());
+document.querySelector('#drive-cancel').addEventListener('click', () => document.querySelector('#drive-dialog').close());
+document.querySelector('#drive-form').addEventListener('submit', connectGoogleDrive);
+document.querySelector('#drive-backup-now').addEventListener('click', backupToGoogleDrive);
+document.querySelector('#drive-disconnect').addEventListener('click', disconnectGoogleDrive);
 document.querySelector('#custom-export-close').addEventListener('click', () => customExportDialog.close());
 document.querySelector('#custom-export-cancel').addEventListener('click', () => customExportDialog.close());
 customExportForm.addEventListener('submit', submitCustomExport);

@@ -12,6 +12,7 @@
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
+    "test": "node --test test",
     "build:win": "electron-builder --win nsis",
     "build:win:portable": "electron-builder --win portable",
     "build:linux": "electron-builder --linux AppImage tar.gz deb"
@@ -33,6 +34,7 @@
       "styles.css",
       "main.cjs",
       "preload.cjs",
+      "google-drive.cjs",
       "records-store.cjs",
       "package.json"
     ],
