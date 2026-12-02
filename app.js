@@ -352,7 +352,7 @@ function coldCallQueue(contacts = visibleContacts()) {
 }
 
 function pageHeading(eyebrow, title, description, actionLabel = 'Add client', action = 'add') {
-  return `<div class="page-heading"><div><p class="eyebrow">${eyebrow}</p><h1>${title}</h1><p class="page-description">${description}</p></div><button class="button button-primary" data-action="${action}"><span class="button-plus">${action === 'add' ? '+' : '↗'}</span>${actionLabel}</button></div>`;
+  return `<div class="page-heading"><div><p class="eyebrow">${eyebrow}</p><h1>${title}</h1><p class="page-description">${description}</p></div><div class="page-heading-actions"><label class="search-box"><span aria-hidden="true">⌕</span><input id="global-search" data-global-search type="search" value="${escapeHtml(searchQuery)}" placeholder="Search clients..." aria-label="Search clients by name, code, company, email, or phone" /><kbd>⌘ K</kbd></label><button class="button button-primary" data-action="${action}"><span class="button-plus">${action === 'add' ? '+' : '↗'}</span>${actionLabel}</button></div></div>`;
 }
 
 function renderOverview() {
@@ -709,10 +709,41 @@ async function submitCustomExport(event) {
 
 document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
 document.querySelector('#mobile-add-client').addEventListener('click', () => openRecord());
-document.querySelector('#global-search').addEventListener('input', (event) => {
-  searchQuery = event.target.value;
+const sidebarBrand = document.querySelector('.sidebar-brand');
+const appShell = document.querySelector('.app-shell');
+function updateSidebarToggle() {
+  const collapsed = window.matchMedia('(min-width: 761px)').matches
+    && appShell.classList.contains('sidebar-collapsed');
+  sidebarBrand.setAttribute('aria-expanded', String(!collapsed));
+  sidebarBrand.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+}
+window.addEventListener('resize', updateSidebarToggle);
+sidebarBrand.addEventListener('click', () => {
+  if (window.matchMedia('(min-width: 761px)').matches) {
+    appShell.classList.toggle('sidebar-collapsed');
+    updateSidebarToggle();
+    return;
+  }
+  appShell.classList.remove('sidebar-collapsed');
+  updateSidebarToggle();
+  setView('overview');
+});
+document.addEventListener('input', (event) => {
+  if (!(event.target instanceof HTMLInputElement) || !event.target.hasAttribute('data-global-search')) return;
+  const searchInput = event.target;
+  const selectionStart = searchInput.selectionStart;
+  const selectionEnd = searchInput.selectionEnd;
+  searchQuery = searchInput.value;
   if (searchQuery && activeView !== 'contacts') setView('contacts');
   else if (activeView === 'contacts') renderContacts();
+  const updatedSearchInput = document.getElementById(searchInput.id);
+  document.querySelectorAll('[data-global-search]').forEach((input) => {
+    if (input !== updatedSearchInput) input.value = searchQuery;
+  });
+  if (searchInput !== updatedSearchInput) {
+    updatedSearchInput.focus({ preventScroll: true });
+    updatedSearchInput.setSelectionRange(selectionStart, selectionEnd);
+  }
 });
 document.querySelector('#export-button').addEventListener('click', exportContacts);
 document.querySelector('#custom-export-button').addEventListener('click', openCustomExport);
@@ -774,7 +805,10 @@ document.querySelector('#activity-outcome').addEventListener('change', updateCal
 document.addEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault();
-    document.querySelector('#global-search').focus();
+    const searchSelector = window.matchMedia('(max-width: 760px)').matches
+      ? '#global-search-mobile'
+      : '#global-search';
+    document.querySelector(searchSelector).focus();
   }
 });
 

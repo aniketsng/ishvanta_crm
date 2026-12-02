@@ -5,17 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f1f7f4" />
     <title>AnGH</title>
-    <link rel="stylesheet" href="./styles.css?v=50" />
+    <link rel="stylesheet" href="./styles.css?v=55" />
   </head>
   <body>
     <div class="app-shell">
       <aside class="sidebar">
-        <a class="sidebar-brand" href="#overview" aria-label="AnGH CRM home">
+        <button class="sidebar-brand" type="button" aria-label="Collapse sidebar" aria-expanded="true">
           <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
           <span>AnGH CRM</span>
-        </a>
+        </button>
         <div class="sidebar-search-row">
-          <label class="search-box"><span aria-hidden="true">⌕</span><input id="global-search" type="search" placeholder="Search clients..." aria-label="Search clients by name, code, company, email, or phone" /><kbd>⌘ K</kbd></label>
+          <label class="search-box"><span aria-hidden="true">⌕</span><input id="global-search-mobile" data-global-search type="search" placeholder="Search clients..." aria-label="Search clients by name, code, company, email, or phone" /><kbd>⌘ K</kbd></label>
           <button class="button button-primary mobile-add-client" id="mobile-add-client" type="button" aria-label="Add client"><span class="mobile-add-icon" aria-hidden="true">+</span><span>Add</span></button>
         </div>
         <div class="workspace-label">WORKSPACE</div>
@@ -113,6 +113,6 @@
       </form>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=8"></script>
+    <script src="./app.js?v=11"></script>
   </body>
 </html>
