@@ -707,6 +707,217 @@ async function submitCustomExport(event) {
   }
 }
 
+async function importExcel() {
+  if (!window.crmStorage?.importExcel) {
+    const fileInput = document.querySelector('#excel-import-file');
+    fileInput.value = '';
+    fileInput.click();
+    return;
+  }
+  try {
+    const result = await window.crmStorage.importExcel();
+    if (result.canceled) return;
+    document.querySelector('.sidebar-more').open = false;
+    if (!result.importedContacts && !result.importedActivities) {
+      showToast('No new clients or activities were found');
+      return;
+    }
+    const normalized = await window.crmStorage.load();
+    state.contacts = assignMissingClientCodes(normalized.contacts.map(normalizeContact));
+    state.activities = normalized.activities;
+    render();
+    refreshDriveStatus();
+    showToast(`Imported ${result.importedContacts} clients and ${result.importedActivities} activities`);
+  } catch (error) {
+    console.error('Could not import Excel data:', error);
+    showToast(`Could not import: ${error.message}`);
+  }
+}
+
+function importCellValue(value, key) {
+  if (value instanceof Date && (key === 'date' || key.endsWith('At') || key === 'dueDate' || key === 'renewalDate')) {
+    return localDateValue(value);
+  }
+  if (value && typeof value === 'object') {
+    if (value.text != null) return value.text;
+    if (value.result != null) return value.result;
+    if (Array.isArray(value.richText)) return value.richText.map((part) => part.text).join('');
+  }
+  return value ?? '';
+}
+
+function parseImportCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  const source = String(text).replace(/^\uFEFF/, '');
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (character === '"') {
+      if (quoted && source[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else {
+        quoted = !quoted;
+      }
+    } else if (character === ',' && !quoted) {
+      row.push(field);
+      field = '';
+    } else if ((character === '\n' || character === '\r') && !quoted) {
+      if (character === '\r' && source[index + 1] === '\n') index += 1;
+      row.push(field);
+      if (row.some((value) => String(value).trim())) rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += character;
+    }
+  }
+  row.push(field);
+  if (row.some((value) => String(value).trim())) rows.push(row);
+  return rows;
+}
+
+function importRowsToRecords(rows, definitions) {
+  if (rows.length < 2) return [];
+  const normalizeHeader = (value) => String(value).trim().toLowerCase();
+  const fields = new Map(definitions.flatMap(({ key, header }) => [
+    [normalizeHeader(key), key],
+    [normalizeHeader(header), key]
+  ]));
+  return rows.slice(1).map((row) => {
+    const record = {};
+    rows[0].forEach((header, index) => {
+      const key = fields.get(normalizeHeader(header));
+      if (key) record[key] = importCellValue(row[index], key);
+    });
+    if (record.services && !Array.isArray(record.services)) {
+      record.services = String(record.services).split(',').map((service) => service.trim()).filter(Boolean);
+    }
+    if (record.value !== undefined) record.value = Number(record.value || 0);
+    if (record.portfolioValue !== undefined) record.portfolioValue = Number(record.portfolioValue || 0);
+    return record;
+  }).filter((record) => Object.values(record).some((value) => value !== '' && value != null));
+}
+
+async function readBrowserImport(file) {
+  const extension = file.name.split('.').pop().toLowerCase();
+  if (extension === 'csv') {
+    return { contacts: importRowsToRecords(parseImportCsv(await file.text()), exportColumnDefinitions), activities: [] };
+  }
+  if (extension !== 'xlsx') throw new Error('Choose an .xlsx or .csv file');
+  if (!window.ExcelJS) throw new Error('Excel import could not load its workbook reader. Reload the page and try again.');
+  const workbook = new window.ExcelJS.Workbook();
+  await workbook.xlsx.load(await file.arrayBuffer());
+  const readSheet = (worksheet, definitions) => {
+    if (!worksheet) return [];
+    const headers = [];
+    worksheet.getRow(1).eachCell({ includeEmpty: true }, (cell, column) => { headers[column - 1] = cell.text; });
+    const rows = [headers];
+    worksheet.eachRow((row, rowNumber) => {
+      if (rowNumber > 1) rows.push(headers.map((_, index) => importCellValue(row.getCell(index + 1).value, '')));
+    });
+    return importRowsToRecords(rows, definitions);
+  };
+  const contactsSheet = ['Clients', 'Client', 'Contacts', 'Pipeline', 'Cold Calls', 'Cold Call']
+    .map((name) => workbook.getWorksheet(name))
+    .find(Boolean);
+  const activitiesSheet = workbook.getWorksheet('Activity') || workbook.getWorksheet('Activities');
+  return {
+    contacts: readSheet(contactsSheet, exportColumnDefinitions),
+    activities: readSheet(activitiesSheet, [
+      { key: 'id', header: 'ID' },
+      { key: 'contactId', header: 'Contact ID' },
+      { key: 'text', header: 'Activity' },
+      { key: 'date', header: 'Date' }
+    ])
+  };
+}
+
+async function mergeBrowserImport({ contacts: incomingContacts, activities: incomingActivities }) {
+  const contacts = state.contacts.map((contact) => ({ ...contact }));
+  const activities = state.activities.map((activity) => ({ ...activity }));
+  const byId = new Map(contacts.map((contact) => [String(contact.id), contact]));
+  const byCode = new Map(contacts.map((contact) => [String(contact.clientCode || '').trim(), contact]));
+  const importedIdMap = new Map();
+  const usedCodes = new Set(contacts.map((contact) => String(contact.clientCode || '').trim()).filter(Boolean));
+  let sequence = 1;
+  let importedContactCount = 0;
+
+  for (const incoming of incomingContacts) {
+    if (!String(incoming.name || '').trim()) continue;
+    const code = String(incoming.clientCode || '').trim();
+    const existing = (incoming.id && byId.get(String(incoming.id))) || (code && byCode.get(code));
+    if (existing) {
+      if (incoming.id) importedIdMap.set(String(incoming.id), existing);
+      importedContactCount += 1;
+      for (const [key, value] of Object.entries(incoming)) {
+        if (key !== 'id' && value !== '' && value != null) existing[key] = value;
+      }
+      continue;
+    }
+
+    let clientCode = code;
+    if (!clientCode || usedCodes.has(clientCode)) {
+      do {
+        clientCode = `ANGH-${String(sequence).padStart(6, '0')}`;
+        sequence += 1;
+      } while (usedCodes.has(clientCode));
+    }
+    const contact = normalizeContact({
+      ...incoming,
+      id: incoming.id && !byId.has(String(incoming.id)) ? String(incoming.id) : `c-${crypto.randomUUID()}`,
+      clientCode,
+      name: String(incoming.name).trim(),
+      value: Number(incoming.value || 0),
+      portfolioValue: Number(incoming.portfolioValue || 0),
+      createdAt: incoming.createdAt || localDateValue(new Date())
+    });
+    contacts.unshift(contact);
+    importedContactCount += 1;
+    if (incoming.id) importedIdMap.set(String(incoming.id), contact);
+    byId.set(String(contact.id), contact);
+    byCode.set(clientCode, contact);
+    usedCodes.add(clientCode);
+  }
+
+  const activityIds = new Set(activities.map((activity) => String(activity.id)));
+  let importedActivityCount = 0;
+  for (const incoming of incomingActivities) {
+    const contact = importedIdMap.get(String(incoming.contactId || '')) || byId.get(String(incoming.contactId || ''));
+    if (!contact || !String(incoming.text || '').trim() || (incoming.id && activityIds.has(String(incoming.id)))) continue;
+    const activity = {
+      id: incoming.id && !activityIds.has(String(incoming.id)) ? String(incoming.id) : `a-${crypto.randomUUID()}`,
+      contactId: contact.id,
+      text: String(incoming.text).trim(),
+      date: String(incoming.date || localDateValue(new Date())).slice(0, 10)
+    };
+    activities.unshift(activity);
+    activityIds.add(activity.id);
+    importedActivityCount += 1;
+  }
+  state.contacts = contacts;
+  state.activities = activities;
+  const saved = await persist();
+  if (!saved.saved) throw new Error('Imported data could not be saved in this browser.');
+  return { importedContacts: importedContactCount, importedActivities: importedActivityCount };
+}
+
+async function importBrowserFile(event) {
+  const [file] = event.target.files || [];
+  if (!file) return;
+  try {
+    const counts = await mergeBrowserImport(await readBrowserImport(file));
+    document.querySelector('.sidebar-more').open = false;
+    render();
+    showToast(`Imported ${counts.importedContacts} clients and ${counts.importedActivities} activities`);
+  } catch (error) {
+    console.error('Could not import Excel data:', error);
+    showToast(`Could not import: ${error.message}`);
+  }
+}
+
 document.querySelectorAll('.nav-item').forEach((button) => button.addEventListener('click', () => setView(button.dataset.view)));
 document.querySelector('#mobile-add-client').addEventListener('click', () => openRecord());
 const sidebarBrand = document.querySelector('.sidebar-brand');
@@ -746,6 +957,8 @@ document.addEventListener('input', (event) => {
   }
 });
 document.querySelector('#export-button').addEventListener('click', exportContacts);
+document.querySelector('#import-excel-button').addEventListener('click', importExcel);
+document.querySelector('#excel-import-file').addEventListener('change', importBrowserFile);
 document.querySelector('#custom-export-button').addEventListener('click', openCustomExport);
 document.querySelector('#drive-settings-button').addEventListener('click', openDriveSettings);
 document.querySelector('#drive-close').addEventListener('click', () => document.querySelector('#drive-dialog').close());

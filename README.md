@@ -21,7 +21,7 @@ Build the Windows installer:
 npm run build:win
 ```
 
-The installer is written to `release/AnGH Setup 1.0.0.exe`. It installs per-user under `%LOCALAPPDATA%\Programs\AnGH` and creates Start Menu and desktop shortcuts. App records remain at `%LOCALAPPDATA%\Goodwork CRM\CRM Data\AnGH CRM.xlsx` so existing workbooks continue to load and uninstalling the app will not remove your records. The workbook has `Contacts` and `Activity` sheets and can be opened in Excel.
+The installer is written to `release/AnGH Setup 1.0.0.exe`. It installs per-user under `%LOCALAPPDATA%\Programs\AnGH` and creates Start Menu and desktop shortcuts. App records remain at `%LOCALAPPDATA%\Goodwork CRM\CRM Data\AnGH CRM.xlsx` so existing workbooks continue to load and uninstalling the app will not remove your records. The workbook has synchronized `Clients`, `Pipeline`, `Cold Calls`, and `Activity` sheets and can be opened in Excel.
 
 To build a portable executable instead, run `npm run build:win:portable`; it stores the workbook in a `CRM Data` folder beside the `.exe`. Keep that folder with the executable. A portable executable moved to a read-only folder may not be able to save records.
 
@@ -31,7 +31,7 @@ Run `npm install`, then `npm run build:linux`. This creates an AppImage and a `.
 
 ## Data and backup
 
-Desktop client and activity changes are saved automatically to `ishvanta CRM.xlsx` whenever you save a record; no export is needed for routine saving. **Custom export (Excel + CSV)** lets you choose client columns and filter by advisor or relationship stage, then saves both files to a folder you select. **Export clients (CSV)** remains a quick CSV export of the selected advisor view.
+Desktop client and activity changes are saved automatically to `ishvanta CRM.xlsx` whenever you save a record; no export is needed for routine saving. The workbook includes synchronized `Clients`, `Pipeline`, `Cold Calls`, and `Activity` tabs, rebuilt from the same CRM records on every save. Import an `.xlsx` or `.csv` from **More → Import from Excel**; the import merges records by client ID or code. Browser preview supports the same import types and saves imported data in that browser's local storage. **Custom export (Excel + CSV)** lets you choose client columns and filter by advisor or relationship stage, then saves both files to a folder you select. **Export clients (CSV)** remains a quick CSV export of the selected advisor view.
 
 ### Automatic Google Drive backup
 

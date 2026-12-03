@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f1f7f4" />
     <title>AnGH</title>
-    <link rel="stylesheet" href="./styles.css?v=55" />
+    <link rel="stylesheet" href="./styles.css?v=56" />
   </head>
   <body>
     <div class="app-shell">
@@ -30,6 +30,7 @@
           <details class="sidebar-more">
             <summary class="more-toggle"><span aria-hidden="true">•••</span> More</summary>
             <div class="sidebar-more-menu">
+              <button class="more-menu-item" id="import-excel-button" type="button"><span aria-hidden="true">⇧</span> Import from Excel</button>
               <button class="more-menu-item" id="custom-export-button" type="button"><span aria-hidden="true">▤</span> Custom export (Excel + CSV)</button>
               <button class="more-menu-item" id="export-button" type="button"><span aria-hidden="true">⇩</span> Export clients (CSV)</button>
               <button class="more-menu-item" id="drive-settings-button" type="button"><span aria-hidden="true">☁</span><span id="drive-settings-label">Connect Google Drive</span></button>
@@ -113,6 +114,8 @@
       </form>
     </dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script src="./app.js?v=11"></script>
+    <input id="excel-import-file" type="file" accept=".xlsx,.csv" hidden />
+    <script src="./node_modules/exceljs/dist/exceljs.min.js"></script>
+    <script src="./app.js?v=12"></script>
   </body>
 </html>

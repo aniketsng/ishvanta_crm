@@ -36,6 +36,7 @@
       "preload.cjs",
       "google-drive.cjs",
       "records-store.cjs",
+      "node_modules/exceljs/dist/exceljs.min.js",
       "package.json"
     ],
     "win": {

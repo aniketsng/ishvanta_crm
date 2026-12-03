@@ -26,6 +26,23 @@ ipcMain.handle('crm:save', async (_event, records) => {
     return { driveBackup: 'failed', driveError: error.message };
   }
 });
+ipcMain.handle('crm:import-excel', async (event) => {
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  const dialogOptions = {
+    title: 'Choose an Excel or CSV file to import',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Excel and CSV', extensions: ['xlsx', 'csv'] },
+      { name: 'Excel workbook', extensions: ['xlsx'] },
+      { name: 'CSV file', extensions: ['csv'] }
+    ]
+  };
+  const result = parent
+    ? await dialog.showOpenDialog(parent, dialogOptions)
+    : await dialog.showOpenDialog(dialogOptions);
+  if (result.canceled || result.filePaths.length === 0) return { canceled: true, importedContacts: 0, importedActivities: 0 };
+  return { canceled: false, ...await recordsStore.importExcel(result.filePaths[0]) };
+});
 ipcMain.handle('crm:export-custom', async (event, options) => {
   const parent = BrowserWindow.fromWebContents(event.sender);
   const dialogOptions = {
